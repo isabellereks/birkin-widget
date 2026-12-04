@@ -12,31 +12,36 @@ struct StudioView: View {
     @State private var showMore = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 16) {
             header
-            colors
-            textures
-            HStack(spacing: 8) {
+            section("Colour") { colors }
+            section("Leather") { textures }
+            section("Hardware") {
                 Picker("", selection: binding(\.hardware)) {
                     ForEach(Hardware.allCases) { Text($0.name).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                if floating {
-                    Button { withAnimation(.snappy(duration: 0.25)) { showMore.toggle() } } label: {
-                        Image(systemName: "ellipsis.circle")
-                            .font(.system(size: 15))
-                            .foregroundStyle(.secondary)
-                            .rotationEffect(.degrees(showMore ? 90 : 0))
+            }
+            if floating {
+                Button { withAnimation(.snappy(duration: 0.25)) { showMore.toggle() } } label: {
+                    HStack(spacing: 4) {
+                        Text("Settings")
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 9, weight: .semibold))
+                            .rotationEffect(.degrees(showMore ? 180 : 0))
                     }
-                    .buttonStyle(.plain)
-                    .help("More")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
             }
             if !floating || showMore { settings }
         }
-        .padding(16)
-        .frame(width: 264)
+        .padding(18)
+        .frame(width: 272)
         .background {
             if floating {
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
@@ -79,8 +84,22 @@ struct StudioView: View {
         .animation(.snappy(duration: 0.25), value: model.leather)
     }
 
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+            content()
+        }
+    }
+
+    /// Evenly spaced across the card's width.
+    private func grid(_ count: Int) -> [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 0), count: count)
+    }
+
     private var colors: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(24), spacing: 10), count: 7), spacing: 10) {
+        LazyVGrid(columns: grid(7), spacing: 10) {
             ForEach(Leather.all) { leather in
                 Dot(selected: leather == model.leather) {
                     Circle().fill(Color(nsColor: leather.color))
@@ -92,36 +111,35 @@ struct StudioView: View {
     }
 
     private var textures: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(24), spacing: 10), count: 7), spacing: 10) {
-            ForEach(LeatherTexture.allCases) { texture in
-                Dot(selected: texture == model.texture) {
-                    Image(nsImage: TexturePreview.image(texture, color: model.leather.color))
-                        .resizable()
-                        .interpolation(.high)
-                        .clipShape(Circle())
+        VStack(alignment: .leading, spacing: 6) {
+            LazyVGrid(columns: grid(LeatherTexture.allCases.count), spacing: 0) {
+                ForEach(LeatherTexture.allCases) { texture in
+                    Dot(selected: texture == model.texture) {
+                        Image(nsImage: TexturePreview.image(texture, color: model.leather.color))
+                            .resizable()
+                            .interpolation(.high)
+                            .clipShape(Circle())
+                    }
+                    .onTapGesture { select { model.texture = texture } }
+                    .help("\(texture.name) — \(texture.subtitle)")
                 }
-                .onTapGesture { select { model.texture = texture } }
-                .help("\(texture.name) — \(texture.subtitle)")
             }
         }
     }
 
     private var settings: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Divider()
-            HStack(spacing: 8) {
-                Image(systemName: "handbag").font(.system(size: 9))
+        VStack(spacing: 0) {
+            row("Size") {
                 Slider(value: $model.scale, in: BagScale.range)
-                Image(systemName: "handbag").font(.system(size: 14))
+                    .frame(width: 120)
+                    .help("You can also pinch the bag, or ⌥-scroll over it")
             }
-            .foregroundStyle(.secondary)
-            .help("Size — you can also pinch the bag, or ⌥-scroll over it")
-            Toggle("In dust bag", isOn: $model.inDustBag)
-            Toggle("Float gently", isOn: $model.idleFloat)
-            Toggle("Stay above windows", isOn: $model.alwaysOnTop)
-            Toggle("Open at login", isOn: $model.launchAtLogin)
-            Divider()
-            HStack {
+            row("In dust bag") { Toggle("", isOn: $model.inDustBag).labelsHidden() }
+            row("Float gently") { Toggle("", isOn: $model.idleFloat).labelsHidden() }
+            row("Stay above windows") { Toggle("", isOn: $model.alwaysOnTop).labelsHidden() }
+            row("Open at login") { Toggle("", isOn: $model.launchAtLogin).labelsHidden() }
+            Divider().padding(.vertical, 8)
+            HStack(spacing: 14) {
                 Button("Bring Here") { model.onBringHere?() }
                 Button("Empty Bag") { model.takeOutAll() }
                     .disabled(model.items.isEmpty)
@@ -129,10 +147,19 @@ struct StudioView: View {
                 Button("Quit") { NSApp.terminate(nil) }
             }
             .buttonStyle(.borderless)
+            .font(.system(size: 12))
         }
         .toggleStyle(.switch)
-        .controlSize(.small)
-        .font(.system(size: 12))
+        .controlSize(.mini)
+    }
+
+    private func row<Control: View>(_ title: String, @ViewBuilder control: () -> Control) -> some View {
+        HStack {
+            Text(title).font(.system(size: 12))
+            Spacer()
+            control()
+        }
+        .frame(height: 28)
     }
 
     private func binding<V>(_ keyPath: ReferenceWritableKeyPath<BagModel, V>) -> Binding<V> {

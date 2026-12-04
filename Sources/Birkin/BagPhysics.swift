@@ -78,7 +78,7 @@ struct BagPhysics {
     var time = 0.0
 
     /// Three-quarter view, so the A-frame side shows.
-    static let restYaw = 0.42
+    static let restYaw = 0.2
 
     var dropTarget: Double { Double(BagRig.dropTarget(open: Float(min(1, max(0, flap.x))))) }
 
