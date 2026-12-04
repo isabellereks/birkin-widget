@@ -140,7 +140,8 @@ final class BagRig {
         // a shade deeper, with its own fine grain whatever the outside leather.
         let lining = Textures.normalMap(for: .chevre)
         let liningTiling = LeatherTexture.chevre.tiling * 0.35
-        flapInterior.diffuse.contents = color.color.blended(withFraction: 0.22, of: .black)
+        flapInterior.diffuse.contents = (color.color.blended(withFraction: 0.55, of: NSColor(srgbRed: 0.5, green: 0.46, blue: 0.48, alpha: 1)) ?? color.color)
+            .blended(withFraction: 0.3, of: .black)
         flapInterior.normal.contents = lining
         flapInterior.normal.intensity = 0.6
         flapInterior.normal.contentsTransform = SCNMatrix4MakeScale(liningTiling, liningTiling, 1)
@@ -158,7 +159,7 @@ final class BagRig {
     /// How far the lid has rolled back (radians) at a given opening progress.
     /// Comes to rest just past upright, behind the handles.
     nonisolated static func lidAngle(open a: Float) -> Float {
-        -1.78 * smoothstep(0.15, 1.0, a)
+        -2.42 * smoothstep(0.12, 1.0, a)
     }
 
     /// Angle of the front of the flap relative to the lid. Lifting the flap by
@@ -166,11 +167,9 @@ final class BagRig {
     /// behind the handles with its underside showing.
     /// The physics springs towards this so the leather sways and settles.
     nonisolated static func dropTarget(open a: Float) -> Float {
-        // Lifts with the lid as one piece (sticking out, as when you lift a
-        // real flap), then once the lid is past upright it flops over and hangs
-        // down behind it.
-        let hang = -lidAngle(open: a) + 0.1
-        return dropTilt + (hang - dropTilt) * smoothstep(0.55, 0.95, a)
+        // The flap is stiff leather: it swings back as one piece, so the front
+        // keeps its angle to the lid (the physics adds only a little give).
+        dropTilt
     }
 
     /// - open: 0 closed … 1 fully open.
@@ -179,8 +178,8 @@ final class BagRig {
     /// - roll: current swing of the bag, so dangling pieces hang straight down.
     func pose(open a: Float, dropAngle: Float, lockAngle: Float, clocheAngle: Float, roll: Float,
               frontHandleTilt: Float = 0, backHandleTilt: Float = 0) {
-        let twist = smoothstep(0.0, 0.15, a)
-        let peel = smoothstep(0.06, 0.3, a)
+        let twist = smoothstep(0.0, 0.1, a)
+        let peel = smoothstep(0.12, 0.3, a)
         let lift = smoothstep(0.2, 0.6, a)
         let mouth = smoothstep(0.35, 0.95, a)
 
@@ -197,7 +196,9 @@ final class BagRig {
         sangleFrame.simdPosition = sangleRest + SIMD3(0, 0, 0.03 * mouth - 0.022 * settle * (1 - mouth))
         sangleFrame.simdEulerAngles = [panelTilt, 0, 0]
         for s in sangles {
-            s.node.simdEulerAngles = [0, s.side * 0.18 * peel * (1 - settle), 0]
+            let slide = smoothstep(0.06, 0.22, a)
+            s.node.simdPosition = s.base + SIMD3(s.side * 0.048 * slide, 0, 0)
+            s.node.simdEulerAngles = [0, s.side * 0.22 * peel * (1 - settle), 0]
         }
 
         // While the flap is moving it doesn't write depth, so the handles
@@ -521,22 +522,39 @@ final class BagRig {
         dropHinge.simdPosition = [0, 0, Float(depth) - 0.008]
         flapHinge.addChildNode(dropHinge)
         let dropPath = NSBezierPath()
+        let tabs: [(CGFloat, CGFloat)] = [(-0.41, -0.22), (-0.14, 0.14), (0.22, 0.41)]
+        let band: CGFloat = -0.1, tabBottom: CGFloat = -0.21, cut: CGFloat = 0.022
         dropPath.move(to: NSPoint(x: -half, y: 0))
-        dropPath.line(to: NSPoint(x: -half, y: -0.225))
-        dropPath.curve(to: NSPoint(x: -half + 0.025, y: -0.25),
-                       controlPoint1: NSPoint(x: -half, y: -0.24), controlPoint2: NSPoint(x: -half + 0.01, y: -0.25))
-        dropPath.line(to: NSPoint(x: half - 0.025, y: -0.25))
-        dropPath.curve(to: NSPoint(x: half, y: -0.225),
-                       controlPoint1: NSPoint(x: half - 0.01, y: -0.25), controlPoint2: NSPoint(x: half, y: -0.24))
+        dropPath.line(to: NSPoint(x: -half, y: band + 0.02))
+        dropPath.line(to: NSPoint(x: -half + 0.04, y: band))
+        for (x0, x1) in tabs {
+            dropPath.line(to: NSPoint(x: x0, y: band))
+            dropPath.line(to: NSPoint(x: x0, y: tabBottom + cut))
+            dropPath.line(to: NSPoint(x: x0 + cut, y: tabBottom))
+            dropPath.line(to: NSPoint(x: x1 - cut, y: tabBottom))
+            dropPath.line(to: NSPoint(x: x1, y: tabBottom + cut))
+            dropPath.line(to: NSPoint(x: x1, y: band))
+        }
+        dropPath.line(to: NSPoint(x: half - 0.04, y: band))
+        dropPath.line(to: NSPoint(x: half, y: band + 0.02))
         dropPath.line(to: NSPoint(x: half, y: 0))
         dropPath.close()
         dropPath.append(Self.rect(NSRect(x: -0.026, y: -0.166, width: 0.052, height: 0.052), radius: 0.006))
         let drop = cutPiece(dropPath, outer: flapTrim, inner: flapInterior, outerIsPositiveZ: true)
         dropHinge.addChildNode(drop)
-        let dropStitch = Mesh.stitches(
-            along: [[-0.466, -0.005, 0.0105], [-0.466, -0.236, 0.0105], [0.466, -0.236, 0.0105], [0.466, -0.005, 0.0105]]
-                .map { SIMD3<Float>($0[0], $0[1], $0[2]) },
-            normals: Array(repeating: [0, 0, 1], count: 4))
+        var dropStitchPath: [SIMD3<Float>] = [[-0.466, -0.012, 0.0105], [0.466, -0.012, 0.0105]]
+        let dropStitch = Mesh.stitches(along: dropStitchPath, normals: [[0, 0, 1], [0, 0, 1]])
+        for (x0, x1) in tabs {
+            let i: Float = 0.012, z: Float = 0.0105
+            let l = Float(x0) + i, r = Float(x1) - i
+            let bottom = Float(tabBottom) + i, c = Float(cut)
+            dropStitchPath = [[l, -0.095, z], [l, bottom + c, z], [l + c, bottom, z], [r - c, bottom, z], [r, bottom + c, z], [r, -0.095, z]]
+            let tabStitch = Mesh.stitches(along: dropStitchPath, normals: Array(repeating: [0, 0, 1], count: dropStitchPath.count))
+            tabStitch.materials = [thread]
+            let node = SCNNode(geometry: tabStitch)
+            node.renderingOrder = 5
+            dropHinge.addChildNode(node)
+        }
         dropStitch.materials = [thread]
         let dropStitchNode = SCNNode(geometry: dropStitch)
         dropStitchNode.renderingOrder = 5
@@ -554,8 +572,8 @@ final class BagRig {
             // Pivot at the side of the flap, where the sangle wraps round.
             let sangle = SCNNode()
             let base = SIMD3<Float>(side * 0.48, -0.015, 0.0145)
-            let front = box(0.44, 0.058, 0.008, chamfer: 0.004, material: trim)
-            front.simdPosition = [side * -0.22, 0, 0]
+            let front = box(0.45, 0.058, 0.008, chamfer: 0.004, material: trim)
+            front.simdPosition = [side * -0.225, 0, 0]
             sangle.addChildNode(front)
             let wrap = box(0.008, 0.058, 0.07, chamfer: 0.004, material: trim)
             wrap.simdPosition = [side * 0.004, 0, -0.031]
@@ -569,10 +587,10 @@ final class BagRig {
             }
             // Gold plate on the sangle's tip, with the slot that fits over the touret.
             let plate = box(0.052, 0.05, 0.009, chamfer: 0.004, material: metal)
-            plate.simdPosition = [side * -0.405, 0, 0.008]
+            plate.simdPosition = [side * -0.453, 0, 0.008]
             sangle.addChildNode(plate)
             let hole = box(0.022, 0.008, 0.002, chamfer: 0.001, material: slot)
-            hole.simdPosition = [side * -0.405, 0, 0.0128]
+            hole.simdPosition = [side * -0.453, 0, 0.0128]
             sangle.addChildNode(hole)
             // Slim gold bar further out along the strap.
             let bar = box(0.014, 0.056, 0.008, chamfer: 0.0035, material: metal)
@@ -596,8 +614,8 @@ final class BagRig {
         post.simdPosition = [0, 0, -0.004]
         touret.addChildNode(post)
         // Square plate with a round turn knob.
-        let plate = box(0.062, 0.062, 0.01, chamfer: 0.005, material: metal)
-        plate.simdPosition = [0, 0, 0.024]
+        let plate = box(0.05, 0.05, 0.008, chamfer: 0.004, material: metal)
+        plate.simdPosition = [0, 0, 0.016]
         touret.addChildNode(plate)
         twistBar.simdPosition = [0, 0, 0.032]
         touret.addChildNode(twistBar)
