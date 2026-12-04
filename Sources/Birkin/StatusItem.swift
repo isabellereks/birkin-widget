@@ -7,13 +7,21 @@ import SwiftUI
 @MainActor
 final class StatusItemController: NSObject {
     private let model: BagModel
-    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private var item: NSStatusItem!
     private let popover = NSPopover()
     private var cancellables: Set<AnyCancellable> = []
 
     init(model: BagModel) {
         self.model = model
+        // Put the icon on the far right, next to Control Center, the first time.
+        // After that, wherever the user ⌘-drags it is remembered by macOS.
+        let placedKey = "placedNextToControlCenter"
+        if !UserDefaults.standard.bool(forKey: placedKey) {
+            UserDefaults.standard.set(0, forKey: "NSStatusItem Preferred Position BirkinStatusItem")
+            UserDefaults.standard.set(true, forKey: placedKey)
+        }
         super.init()
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.autosaveName = "BirkinStatusItem"
         item.isVisible = true
         if let button = item.button {

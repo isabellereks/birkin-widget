@@ -115,7 +115,10 @@ final class BagRig {
             material.normal.intensity = texture.normalIntensity
             material.normal.contentsTransform = SCNMatrix4MakeScale(tiling, tiling, 1)
         }
-        interior.diffuse.contents = color.color.blended(withFraction: 0.5, of: .black)
+        interior.diffuse.contents = color.color.blended(withFraction: 0.28, of: .black)
+        interior.normal.contents = normal
+        interior.normal.intensity = texture.normalIntensity * 0.7
+        interior.normal.contentsTransform = SCNMatrix4MakeScale(texture.tiling * 0.3, texture.tiling * 0.3, 1)
         edge.diffuse.contents = color.color.blended(withFraction: 0.18, of: .black)
         // Tone-on-tone thread, a touch lighter than the leather.
         thread.diffuse.contents = color.color.blended(withFraction: 0.22, of: .white)
@@ -132,7 +135,7 @@ final class BagRig {
     /// How far the lid has rolled back (radians) at a given opening progress.
     /// Comes to rest just past upright, behind the handles.
     nonisolated static func lidAngle(open a: Float) -> Float {
-        -1.75 * smoothstep(0.18, 1.0, a)
+        -2.05 * smoothstep(0.18, 1.0, a)
     }
 
     /// Angle of the front of the flap relative to the lid. Lifting the flap by
@@ -162,8 +165,8 @@ final class BagRig {
         // The front panel stands up straighter and moves forward as the bag
         // opens; the sangles and touret ride on it.
         let settle = smoothstep(0.3, 0.65, a)
-        let panelTilt = Self.dropTilt * (1 - 0.85 * mouth)
-        sangleFrame.simdPosition = sangleRest + SIMD3(0, 0, 0.074 * mouth - 0.022 * settle * (1 - mouth))
+        let panelTilt = Self.dropTilt * (1 - 0.35 * mouth)
+        sangleFrame.simdPosition = sangleRest + SIMD3(0, 0, 0.03 * mouth - 0.022 * settle * (1 - mouth))
         sangleFrame.simdEulerAngles = [panelTilt, 0, 0]
         for s in sangles {
             s.node.simdEulerAngles = [0, s.side * 0.18 * peel * (1 - settle), 0]
@@ -176,23 +179,23 @@ final class BagRig {
         flapInterior.writesToDepthBuffer = !passing
 
         // 3. The flap rolls back; its front hangs and swings from the crease.
-        flapHinge.simdPosition = hingeRest + SIMD3(0, 0, -0.12 * mouth)
+        flapHinge.simdPosition = hingeRest + SIMD3(0, 0, -0.055 * mouth)
         flapHinge.simdEulerAngles = [Self.lidAngle(open: a), 0, 0]
         dropHinge.simdEulerAngles = [dropAngle, 0, 0]
 
         // 4. The gussets unfold and the panels part, taking the handles with them.
         for mesh in blended { mesh.set(mouth) }
-        frontHandle.simdPosition = [0, 0, 0.15 * mouth]
-        backHandle.simdPosition = [0, 0, -0.15 * mouth]
-        touret.simdPosition = touretRest + SIMD3(0, 0, 0.07 * mouth)
-        touret.simdEulerAngles = [Self.dropTilt * (1 - 0.85 * mouth), 0, 0]
+        frontHandle.simdPosition = [0, 0, 0.055 * mouth]
+        backHandle.simdPosition = [0, 0, -0.055 * mouth]
+        touret.simdPosition = touretRest + SIMD3(0, 0, 0.03 * mouth)
+        touret.simdEulerAngles = [Self.dropTilt * (1 - 0.35 * mouth), 0, 0]
 
         // Padlock hangs straight down from the touret.
-        lockPivot.simdOrientation = simd_quatf(angle: -Self.dropTilt * (1 - 0.85 * mouth), axis: [1, 0, 0])
+        lockPivot.simdOrientation = simd_quatf(angle: -Self.dropTilt * (1 - 0.35 * mouth), axis: [1, 0, 0])
             * simd_quatf(angle: lockAngle - roll, axis: [0, 0, 1])
 
         // The clochette rests on the flap; once the flap lifts it hangs free.
-        clochePivot.simdPosition = clocheRest + SIMD3(0, 0, 0.15 * mouth)
+        clochePivot.simdPosition = clocheRest + SIMD3(0, 0, 0.055 * mouth)
         clochePivot.simdOrientation = simd_quatf(angle: clocheRestTilt * (1 - lift), axis: [1, 0, 0])
             * simd_quatf(angle: clocheAngle - roll, axis: [0, 0, 1])
     }
@@ -215,7 +218,7 @@ final class BagRig {
     private func setUpScene() {
         scene.background.contents = NSColor.clear
         scene.lightingEnvironment.contents = Textures.environment()
-        scene.lightingEnvironment.intensity = 1.0
+        scene.lightingEnvironment.intensity = 0.75
 
         let cam = SCNCamera()
         cam.fieldOfView = 20
@@ -236,7 +239,7 @@ final class BagRig {
         let key = SCNNode()
         let light = SCNLight()
         light.type = .directional
-        light.intensity = 700
+        light.intensity = 950
         light.color = NSColor(srgbRed: 1, green: 0.97, blue: 0.93, alpha: 1)
         light.castsShadow = true
         light.shadowMapSize = CGSize(width: 2048, height: 2048)
@@ -256,7 +259,15 @@ final class BagRig {
         let fill = SCNNode()
         fill.light = SCNLight()
         fill.light!.type = .ambient
-        fill.light!.intensity = 160
+        fill.light!.intensity = 90
+        let rim = SCNNode()
+        rim.light = SCNLight()
+        rim.light!.type = .directional
+        rim.light!.intensity = 520
+        rim.light!.color = NSColor(srgbRed: 0.95, green: 0.97, blue: 1, alpha: 1)
+        rim.simdPosition = [3, 2.5, -4]
+        rim.look(at: SCNVector3(0, 0.2, 0))
+        scene.rootNode.addChildNode(rim)
         scene.rootNode.addChildNode(fill)
 
         pivot.simdPosition = Self.pivotBase
@@ -303,7 +314,7 @@ final class BagRig {
     private static let openSections: [Mesh.Section] = closedSections.map { s in
         guard s.y >= 0.42 else { return s }
         let t = (s.y - 0.42) / (0.733 - 0.42)
-        return Mesh.Section(y: s.y, w: s.w + 0.006 * t, d: max(s.d, 0.47 - 0.05 * t), n: s.n, pinch: 0)
+        return Mesh.Section(y: s.y, w: s.w + 0.004 * t, d: s.d + 0.11 * t, n: s.n, pinch: s.pinch * 0.45)
     }
 
     private func buildBody() {
@@ -421,7 +432,8 @@ final class BagRig {
         lid.addChildNode(lidStitchNode)
 
         // Front drop (~8 cm), hinged along the lid's front edge.
-        dropHinge.simdPosition = [0, 0, 0.176]
+        // Tucked back by the chamfer so lid and drop read as one piece when straight.
+        dropHinge.simdPosition = [0, -0.0, 0.165]
         flapHinge.addChildNode(dropHinge)
         let drop = box(1.0, 0.25, 0.022, chamfer: 0.011, material: trim)
         drop.geometry?.materials = [flapTrim, flapTrim, flapInterior, flapTrim, flapTrim, flapTrim]
