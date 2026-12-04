@@ -16,12 +16,9 @@ enum Snapshot {
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 
         let looks: [(String, LeatherTexture, Hardware, Double, Float)] = [
+            ("rose-sakura", .croc, .gold, 0, 0),
+            ("rose-sakura", .croc, .gold, 0, 1),
             ("rose-sakura", .togo, .gold, 0, 0),
-            ("rose-sakura", .togo, .gold, 0, 0.15),
-            ("rose-sakura", .togo, .gold, 0, 0.3),
-            ("rose-sakura", .togo, .gold, 0, 0.45),
-            ("rose-sakura", .togo, .gold, 0, 0.6),
-            ("rose-sakura", .togo, .gold, 0, 0.8),
             ("rose-sakura", .togo, .gold, 0, 1),
         ]
         for (id, texture, hardware, swing, flap) in looks {

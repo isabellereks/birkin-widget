@@ -9,6 +9,7 @@ enum Textures {
     private static var heightCache: [LeatherTexture: [Float]] = [:]
     private static var roughnessCache: [LeatherTexture: CGImage] = [:]
     private static var mottleCache: CGImage?
+    private static var occlusionCache: [LeatherTexture: CGImage] = [:]
 
     static func normalMap(for texture: LeatherTexture) -> CGImage {
         if let cached = normalCache[texture] { return cached }
@@ -50,7 +51,7 @@ enum Textures {
             strength = 0.15
         case .croc:
             height = porosusScales(size: size, seed: 3)
-            strength = 5.0
+            strength = 3.2
         case .ostrich:
             height = add(
                 worleyPebbles(size: size, cells: 52, seed: 17, crease: 1.6, dome: 0.15, warp: 0.4),
@@ -82,6 +83,24 @@ enum Textures {
         }
         let image = makeImage(px, width: 256, height: 256, space: CGColorSpaceCreateDeviceRGB())
         roughnessCache[texture] = image
+        return image
+    }
+
+    /// Creases and grooves sit darker in the light than the raised grain.
+    static func occlusionMap(for texture: LeatherTexture) -> CGImage {
+        if let cached = occlusionCache[texture] { return cached }
+        _ = normalMap(for: texture)
+        let h = heightCache[texture] ?? []
+        let lo = h.min() ?? 0, hi = h.max() ?? 1
+        let depth: Float = texture == .croc ? 0.6 : (texture == .box || texture == .swift ? 0.1 : 0.3)
+        var px = [UInt8](repeating: 255, count: h.count * 4)
+        for i in h.indices {
+            let t = (h[i] - lo) / max(1e-5, hi - lo)
+            let v = UInt8(min(1, 1 - depth * pow(1 - t, 2)) * 255)
+            px[i * 4] = v; px[i * 4 + 1] = v; px[i * 4 + 2] = v
+        }
+        let image = makeImage(px, width: 256, height: 256, space: CGColorSpaceCreateDeviceRGB())
+        occlusionCache[texture] = image
         return image
     }
 
@@ -175,48 +194,61 @@ enum Textures {
         return h
     }
 
-    /// Porosus crocodile: rows of squarish, domed scales of uneven length with
-    /// deep grooves, each with the small follicle pore porosus is known for.
+    /// Porosus crocodile belly: rows of large, slightly irregular rectangular
+    /// scales, each a soft dome with a flat-ish top, separated by narrow deep
+    /// creases, staggered row to row, with the follicle pore porosus is known for.
     private static func porosusScales(size: Int, seed: UInt64) -> [Float] {
         var rng = SplitMix(seed)
-        let rows = 7
-        let rowH = Double(size) / Double(rows)
+        let rows = 5
+        // Uneven row heights that still tile.
+        var heights = (0..<rows).map { _ in 0.85 + rng.unit() * 0.3 }
+        let total = heights.reduce(0, +)
+        heights = heights.map { $0 / total * Double(size) }
+        var rowStart: [Double] = [0]
+        for h in heights { rowStart.append(rowStart.last! + h) }
+
         var bounds: [[Double]] = []
         var pores: [[Double]] = []
-        for _ in 0..<rows {
-            var b: [Double] = [0]
-            var x = 0.0
-            while true {
-                x += rowH * (0.75 + rng.unit() * 0.6)
-                if x > Double(size) - rowH * 0.5 { break }
+        for r in 0..<rows {
+            let rh = heights[r]
+            let offset = rng.unit() * rh
+            var b: [Double] = []
+            var x = -offset
+            while x < Double(size) + rh {
                 b.append(x)
+                x += rh * (0.75 + rng.unit() * 0.6)
             }
-            b.append(Double(size))
             bounds.append(b)
-            pores.append((0..<b.count).map { _ in 0.3 + rng.unit() * 0.4 })
+            pores.append(b.map { _ in 0.25 + rng.unit() * 0.5 })
         }
-        let wobble = valueNoise(size: size, cells: 6, seed: seed &+ 7)
+        let wrinkle = valueNoise(size: size, cells: 48, seed: seed &+ 3)
+        let wobble = valueNoise(size: size, cells: 5, seed: seed &+ 7)
+        let crease = 3.5
         var h = [Float](repeating: 0, count: size * size)
         for y in 0..<size {
             for xi in 0..<size {
-                let wy = Double(y) + (Double(wobble[y * size + xi]) - 0.5) * rowH * 0.25
-                let yy = (wy + Double(size)).truncatingRemainder(dividingBy: Double(size))
-                let r = min(rows - 1, Int(yy / rowH))
-                let fy = yy - Double(r) * rowH
+                let i = y * size + xi
+                let yy = Double(y) + (Double(wobble[i]) - 0.5) * 6
+                var r = 0
+                while r < rows - 1 && yy >= rowStart[r + 1] { r += 1 }
+                let fy = yy - rowStart[r]
+                let rh = heights[r]
                 let b = bounds[r]
                 let fx = Double(xi) + 0.5
                 var k = 0
                 while k + 1 < b.count - 1 && fx >= b[k + 1] { k += 1 }
-                let dx = min(fx - b[k], b[k + 1] - fx)
-                let dy = min(fy, rowH - fy)
-                let groove = min(1, min(dx, dy) / 6.0)
                 let w = b[k + 1] - b[k]
-                let cx = (fx - b[k]) / w - 0.5, cy = fy / rowH - 0.5
-                var v = groove.squareRoot() * (1 - 0.5 * (cx * cx + cy * cy))
-                // Pore: a tiny dimple near the lower part of the scale.
-                let pd = hypot((cx - (pores[r][k] - 0.5)) * w, (cy - 0.22) * rowH)
-                if pd < 2.2 { v -= 0.25 * (1 - pd / 2.2) }
-                h[y * size + xi] = Float(v)
+                let dx = min(fx - b[k], b[k + 1] - fx)
+                let dy = min(fy, rh - fy)
+                // Soft dome: rises quickly out of the crease, flattish on top.
+                let edge = min(dx / (w * 0.5), dy / (rh * 0.5))
+                let rise = min(1, min(dx, dy) / crease)
+                var v = rise.squareRoot() * (0.75 + 0.25 * (1 - pow(1 - edge, 3)))
+                let cx = (fx - b[k]) / w, cy = fy / rh
+                let pd = hypot((cx - pores[r][k % pores[r].count]) * w, (cy - 0.78) * rh)
+                if pd < 2.0 { v -= 0.18 * (1 - pd / 2.0) }
+                v += Double(wrinkle[i]) * 0.04
+                h[i] = Float(v)
             }
         }
         return h

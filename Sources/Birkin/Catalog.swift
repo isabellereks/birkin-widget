@@ -88,7 +88,7 @@ enum LeatherTexture: String, CaseIterable, Identifiable {
         case .swift: 0.42
         case .chevre: 0.4
         case .box: 0.22
-        case .croc: 0.25
+        case .croc: 0.16
         case .ostrich: 0.55
         }
     }
@@ -96,7 +96,7 @@ enum LeatherTexture: String, CaseIterable, Identifiable {
     var clearCoat: CGFloat {
         switch self {
         case .box: 0.9
-        case .croc: 0.8
+        case .croc: 1.0
         case .swift: 0.25
         case .chevre: 0.2
         default: 0
@@ -111,7 +111,7 @@ enum LeatherTexture: String, CaseIterable, Identifiable {
         case .swift: 0.12
         case .chevre: 0.4
         case .box: 0.04
-        case .croc: 0.4
+        case .croc: 0.75
         case .ostrich: 0.45
         }
     }
@@ -119,7 +119,7 @@ enum LeatherTexture: String, CaseIterable, Identifiable {
     /// Texture repeats per scene unit.
     var tiling: CGFloat {
         switch self {
-        case .croc: 3.6
+        case .croc: 2.3
         case .ostrich: 2.2
         case .clemence: 4.5
         default: 6

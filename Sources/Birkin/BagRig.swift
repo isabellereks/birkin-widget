@@ -112,6 +112,10 @@ final class BagRig {
             material.roughness.contentsTransform = SCNMatrix4MakeScale(tiling, tiling, 1)
             material.roughness.wrapS = .repeat
             material.roughness.wrapT = .repeat
+            material.ambientOcclusion.contents = Textures.occlusionMap(for: texture)
+            material.ambientOcclusion.contentsTransform = SCNMatrix4MakeScale(tiling, tiling, 1)
+            material.ambientOcclusion.wrapS = .repeat
+            material.ambientOcclusion.wrapT = .repeat
             material.multiply.contents = Textures.mottle()
             material.multiply.contentsTransform = SCNMatrix4MakeScale(tiling * 0.12, tiling * 0.12, 1)
             material.multiply.wrapS = .repeat
@@ -132,6 +136,14 @@ final class BagRig {
         metal.diffuse.contents = hardware.color
         mirror(trim, into: flapTrim)
         mirror(interior, into: flapInterior)
+        // The flap's underside is lined: plain dark charcoal-taupe, no grain.
+        flapInterior.diffuse.contents = NSColor(srgbRed: 0.29, green: 0.27, blue: 0.28, alpha: 1)
+            .blended(withFraction: 0.12, of: color.color)
+        flapInterior.normal.contents = nil
+        flapInterior.ambientOcclusion.contents = nil
+        flapInterior.multiply.contents = nil
+        flapInterior.roughness.contents = NSNumber(value: 0.8)
+        flapInterior.clearCoat.contents = NSNumber(value: 0)
     }
 
     // MARK: - Pose
@@ -222,7 +234,7 @@ final class BagRig {
     private func mirror(_ src: SCNMaterial, into dst: SCNMaterial) {
         dst.lightingModel = src.lightingModel
         for (s, d) in [(src.diffuse, dst.diffuse), (src.roughness, dst.roughness), (src.metalness, dst.metalness),
-                       (src.normal, dst.normal), (src.multiply, dst.multiply), (src.clearCoat, dst.clearCoat),
+                       (src.normal, dst.normal), (src.multiply, dst.multiply), (src.ambientOcclusion, dst.ambientOcclusion), (src.clearCoat, dst.clearCoat),
                        (src.clearCoatRoughness, dst.clearCoatRoughness)] {
             d.contents = s.contents
             d.intensity = s.intensity
