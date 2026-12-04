@@ -1,6 +1,7 @@
 import AppKit
 import SceneKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Development aid: `BIRKIN_SNAPSHOT=<dir> Birkin` renders the bag and the picker
 /// offscreen to PNGs and quits, so visuals can be checked without screen capture.
@@ -31,6 +32,14 @@ enum Snapshot {
             rig.pose(open: flap, dropAngle: BagRig.dropTarget(open: flap), lockAngle: 0, clocheAngle: 0, roll: Float(swing),
                      frontHandleTilt: Float(p.frontHandleTarget), backHandleTilt: Float(p.backHandleTarget))
             if id == "craie" { rig.setDust(0) }
+            if flap == 1 {
+                let icon = NSWorkspace.shared.icon(for: .pdf)
+                for (y, x) in [(Float(1.05), Float(0.02)), (0.62, -0.01)] {
+                    let node = rig.makeIcon(icon)
+                    node.simdPosition = [x, y, 0]
+                    node.simdEulerAngles = [0, 0, 0.08]
+                }
+            }
             let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
             renderer.scene = rig.scene
             renderer.pointOfView = rig.camera

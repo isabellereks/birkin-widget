@@ -102,7 +102,7 @@ final class BagController: NSObject {
     private struct Falling {
         let node: SCNNode
         let start: SIMD3<Float>
-        let control: SIMD3<Float>
+        let phase: Float
         let delay: Double
         var elapsed: Double = 0
     }
@@ -511,27 +511,24 @@ final class BagController: NSObject {
 
     // MARK: - Falling files
 
-    /// Each file arcs up over the bag and drops in through the open flap.
+    /// Files appear stacked above the open bag and drop one after another,
+    /// straight down into the mouth, swaying a little as they fall.
     private func throwIn(_ items: [BagItem], from viewPoint: CGPoint) {
         physics.flapTarget = 1
-        let depth = sceneView.projectPoint(SCNVector3(rig.bag.simdWorldPosition)).z
-        let world = sceneView.unprojectPoint(SCNVector3(viewPoint.x, viewPoint.y, depth))
-        let origin = rig.bag.simdConvertPosition(SIMD3<Float>(Float(world.x), Float(world.y), Float(world.z)), from: nil)
-
         var rng = SplitMix(UInt64(Date().timeIntervalSince1970 * 1000))
-        let shown = items.prefix(36)
+        let shown = Array(items.prefix(12))
         for (i, item) in shown.enumerated() {
             let node = rig.makeIcon(model.icon(for: item))
-            let spread: Float = shown.count > 1 ? 0.35 : 0
-            let start = origin + SIMD3<Float>(
-                (Float(rng.unit()) - 0.5) * spread,
-                (Float(rng.unit()) - 0.5) * spread,
-                0.35
+            let start = SIMD3<Float>(
+                (Float(rng.unit()) - 0.5) * 0.08,
+                1.38 + Float(min(i, 3)) * 0.26,
+                0.0
             )
-            let control = SIMD3<Float>(start.x * 0.45, max(start.y, BagRig.handleTop) + 0.55, 0.25)
             node.simdPosition = start
             node.opacity = 0
-            falling.append(Falling(node: node, start: start, control: control, delay: Double(i) * 0.045))
+            // Wait for the flap to swing open, then one after another.
+            falling.append(Falling(node: node, start: start, phase: Float(rng.unit()) * 6.28,
+                                   delay: 0.38 + Double(i) * 0.14))
         }
         closeFlapAt = nil
         wake()
@@ -539,36 +536,36 @@ final class BagController: NSObject {
 
     private func stepFalling(_ dt: Double) {
         guard !falling.isEmpty || closeFlapAt != nil else { return }
-        let duration = 0.62
-        var landed = 0
-        for i in falling.indices {
-            falling[i].elapsed += dt
-            let f = falling[i]
+        let duration = 0.58
+        let bottom: Float = 0.3
+        var remaining: [Falling] = []
+        for var f in falling {
+            f.elapsed += dt
             let t = (f.elapsed - f.delay) / duration
-            if t < 0 { continue }
-            let u = Float(min(1, t))
-            let e = u * u * (1.6 - 0.6 * u)  // eases in, like it's being pulled
-            let a = f.start, b = f.control, c = BagRig.mouth
-            let p = (1 - e) * (1 - e) * a + 2 * (1 - e) * e * b + e * e * c
-            f.node.simdPosition = p
-            let s = 1 - 0.7 * e
-            f.node.simdScale = SIMD3(repeating: s)
-            f.node.opacity = CGFloat(min(1, u * 6) * (u > 0.85 ? (1 - u) / 0.15 : 1))
-            if t >= 1 { landed += 1 }
-        }
-        if landed > 0 {
-            var remaining: [Falling] = []
-            for f in falling {
-                if (f.elapsed - f.delay) / duration >= 1 {
-                    f.node.removeFromParentNode()
-                    physics.jiggle(0.35)
-                } else {
-                    remaining.append(f)
-                }
+            if t < 0 {
+                // Waiting its turn: hover in the stack, fading in.
+                f.node.opacity = CGFloat(min(1, max(0, (f.elapsed - 0.1) * 4)))
+                remaining.append(f)
+                continue
             }
-            falling = remaining
-            if falling.isEmpty { closeFlapAt = CACurrentMediaTime() + 0.12 }
+            let u = Float(min(1, t))
+            // Falls under gravity, swaying a little as it goes.
+            let y = f.start.y + (bottom - f.start.y) * u * u
+            let sway = 0.025 * sin(f.phase + u * 9) * (1 - u)
+            f.node.simdPosition = [f.start.x * (1 - u) + sway, y, f.start.z]
+            f.node.simdEulerAngles = [0, 0, 0.14 * sin(f.phase + u * 7) * (1 - u)]
+            f.node.opacity = 1
+            if t >= 1 {
+                f.node.removeFromParentNode()
+                physics.jiggle(0.3)
+                physics.squash.v += 0.8
+            } else {
+                remaining.append(f)
+            }
         }
+        let hadFalling = !falling.isEmpty
+        falling = remaining
+        if hadFalling && falling.isEmpty { closeFlapAt = CACurrentMediaTime() + 0.25 }
         if let at = closeFlapAt, CACurrentMediaTime() >= at {
             closeFlapAt = nil
             physics.flapTarget = dropHovering || heldOpen ? 1 : 0

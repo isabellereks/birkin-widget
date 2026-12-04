@@ -873,7 +873,6 @@ final class BagRig {
         plane.materials = [material]
         let node = SCNNode(geometry: plane)
         node.categoryBitMask = Self.iconMask
-        node.constraints = [SCNBillboardConstraint()]
         icons.addChildNode(node)
         return node
     }
