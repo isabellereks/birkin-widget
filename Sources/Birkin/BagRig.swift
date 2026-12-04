@@ -141,8 +141,8 @@ final class BagRig {
         // a shade deeper, with its own fine grain whatever the outside leather.
         let lining = Textures.normalMap(for: .chevre)
         let liningTiling = LeatherTexture.chevre.tiling * 0.35
-        flapInterior.diffuse.contents = (color.color.blended(withFraction: 0.55, of: NSColor(srgbRed: 0.5, green: 0.46, blue: 0.48, alpha: 1)) ?? color.color)
-            .blended(withFraction: 0.3, of: .black)
+        flapInterior.diffuse.contents = NSColor(srgbRed: 0.36, green: 0.33, blue: 0.34, alpha: 1)
+            .blended(withFraction: 0.12, of: color.color)
         flapInterior.normal.contents = lining
         flapInterior.normal.intensity = 0.6
         flapInterior.normal.contentsTransform = SCNMatrix4MakeScale(liningTiling, liningTiling, 1)
@@ -160,7 +160,7 @@ final class BagRig {
     /// How far the lid has rolled back (radians) at a given opening progress.
     /// Comes to rest just past upright, behind the handles.
     nonisolated static func lidAngle(open a: Float) -> Float {
-        -2.42 * smoothstep(0.12, 1.0, a)
+        -3.3 * smoothstep(0.12, 1.0, a)
     }
 
     /// Angle of the front of the flap relative to the lid. Lifting the flap by

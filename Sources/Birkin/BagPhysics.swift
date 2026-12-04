@@ -80,7 +80,7 @@ struct BagPhysics {
 
     /// Where the handles settle: upright when closed; when open the front one
     /// flops forward over the front panel and the back one leans back.
-    var frontHandleTarget: Double { 0.5 * Double(smoothstep(0.3, 0.85, Float(min(1, max(0, flap.x))))) }
+    var frontHandleTarget: Double { 0.68 * Double(smoothstep(0.3, 0.85, Float(min(1, max(0, flap.x))))) }
     var backHandleTarget: Double { -0.14 * Double(smoothstep(0.3, 0.85, Float(min(1, max(0, flap.x))))) }
     var hovering = false
     var time = 0.0
