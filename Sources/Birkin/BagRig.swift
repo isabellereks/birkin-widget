@@ -154,7 +154,7 @@ final class BagRig {
     /// How far the lid has rolled back (radians) at a given opening progress.
     /// Comes to rest just past upright, behind the handles.
     nonisolated static func lidAngle(open a: Float) -> Float {
-        -2.5 * smoothstep(0.15, 1.0, a)
+        -1.62 * smoothstep(0.15, 1.0, a)
     }
 
     /// Angle of the front of the flap relative to the lid. Lifting the flap by
