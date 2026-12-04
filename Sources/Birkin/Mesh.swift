@@ -272,7 +272,10 @@ enum Mesh {
             for (p, u) in ring {
                 let theta = u / perimeter * 2 * .pi
                 // Uneven folds: two out-of-step waves so the gathers don't look machined.
-                let wave = 0.7 * sin(folds * theta) + 0.3 * sin(folds * 1.73 * theta + 1.3)
+                let y = s.y
+                let wave = 0.5 * sin(folds * theta + y * 1.5)
+                    + 0.32 * sin(folds * 0.46 * theta + 1.1 + y * 2.2)
+                    + 0.18 * sin(folds * 2.3 * theta + 2.3)
                 let out = simd_normalize(SIMD2<Float>(p.x / (s.w * s.w), p.y / (s.d * s.d)))
                 let q = p + out * wave * gathers[r]
                 pos.append([q.x, s.y, q.y])

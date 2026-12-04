@@ -164,10 +164,20 @@ struct BagPhysics {
                     dy: accel.dy + r * swing.acceleration * sin(swing.angle)
                 )
             }
-            lock.step(length: 16 * scale, gravity: Self.gravity, pivotAccel: pivotAccel(radius: 80),
-                      damping: 1.3, dt: h)
-            cloche.step(length: 26 * scale, gravity: Self.gravity, pivotAccel: pivotAccel(radius: 50),
-                        damping: 1.1, dt: h)
+            // Padlock and clochette hang on ~8 cm leather straps: a slower,
+            // well-damped swing, and they can't swing up past horizontal.
+            lock.step(length: 62 * scale, gravity: Self.gravity, pivotAccel: pivotAccel(radius: 60),
+                      damping: 3.6, dt: h)
+            cloche.step(length: 70 * scale, gravity: Self.gravity, pivotAccel: pivotAccel(radius: 60),
+                        damping: 3.2, dt: h)
+            for i in 0..<2 {
+                var p = i == 0 ? lock : cloche
+                if abs(p.angle) > 0.9 {
+                    p.angle = copysign(0.9, p.angle)
+                    p.velocity *= -0.3
+                }
+                if i == 0 { lock = p } else { cloche = p }
+            }
 
             // Turn into the direction of travel a little while dragged.
             let lean = dragging ? max(-0.35, min(0.35, -filteredVelocity.dx * 0.00012)) : 0
@@ -215,8 +225,8 @@ struct BagPhysics {
         squash.v += 2.4 * strength
         frontHandle.v += 1.6 * strength
         backHandle.v -= 1.0 * strength
-        lock.velocity += 7 * strength
-        cloche.velocity -= 5 * strength
+        lock.velocity += 2.2 * strength
+        cloche.velocity -= 1.6 * strength
     }
 
     mutating func tap() {

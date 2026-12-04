@@ -435,14 +435,15 @@ final class BagController: NSObject {
             model.scale = BagScale.clamp(model.scale * (1 + Double(dy)))
             return
         }
-        // Sideways turns the bag, up/down tilts it. It stays where you leave it.
+        // Scrolling turns the bag (either direction, so a mouse wheel works too);
+        // ⇧-scroll tilts it. It stays where you leave it.
         let precise = event.hasPreciseScrollingDeltas
         let dx = precise ? event.scrollingDeltaX * 0.012 : event.scrollingDeltaX * 0.15
-        let dy = precise ? event.scrollingDeltaY * 0.006 : event.scrollingDeltaY * 0.06
-        if abs(dx) >= abs(dy) {
-            physics.spin(Double(dx))
+        let dy = precise ? event.scrollingDeltaY * 0.012 : event.scrollingDeltaY * 0.15
+        if event.modifierFlags.contains(.shift) {
+            physics.tilt(Double(abs(dy) > abs(dx) ? dy : dx) * 0.5)
         } else {
-            physics.tilt(Double(dy))
+            physics.spin(Double(abs(dx) >= abs(dy) ? dx : -dy))
         }
         wake()
     }
@@ -486,7 +487,7 @@ final class BagController: NSObject {
         dropHovering = on
         physics.hovering = on || pointerOverBag
         if falling.isEmpty { physics.flapTarget = on || heldOpen ? 1 : 0 }
-        if on { physics.lock.velocity += 4 }
+        if on { physics.lock.velocity += 1.2 }
         refreshPill()
         wake()
     }

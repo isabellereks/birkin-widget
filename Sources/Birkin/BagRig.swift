@@ -342,17 +342,25 @@ final class BagRig {
     // MARK: - Body
 
     /// Closed: the gussets fold in, narrowing the top to ~8 cm.
+    /// Width at height y: the sides flare out towards the base on a gentle
+    /// curve, about 8% wider at the bottom than under the flap.
+    private static func width(_ y: Float) -> Float {
+        let t = min(1, max(0, y / 0.733))
+        return 0.92 + 0.08 * pow(1 - t, 1.6)
+    }
+
     private static let closedSections: [Mesh.Section] = [
-        .init(y: 0.000, w: 0.975, d: 0.505, n: 10),
-        .init(y: 0.007, w: 0.996, d: 0.528, n: 13),
-        .init(y: 0.020, w: 1.000, d: 0.533, n: 14),
-        .init(y: 0.120, w: 1.000, d: 0.525, n: 14, bulge: 0.006),
-        .init(y: 0.280, w: 0.995, d: 0.48, n: 14, pinch: 0.01, bulge: 0.012),
-        .init(y: 0.420, w: 0.975, d: 0.415, n: 14, pinch: 0.035, bulge: 0.012),
-        .init(y: 0.530, w: 0.962, d: 0.345, n: 14, pinch: 0.065, bulge: 0.009),
-        .init(y: 0.620, w: 0.952, d: 0.275, n: 14, pinch: 0.095, bulge: 0.005),
-        .init(y: 0.680, w: 0.944, d: 0.215, n: 14, pinch: 0.115),
-        .init(y: 0.733, w: 0.936, d: 0.15, n: 14, pinch: 0.135),
+        .init(y: 0.000, w: width(0.02) - 0.025, d: 0.505, n: 10),
+        .init(y: 0.007, w: width(0.02) - 0.004, d: 0.528, n: 13),
+        .init(y: 0.020, w: width(0.02), d: 0.533, n: 14),
+        .init(y: 0.120, w: width(0.12), d: 0.525, n: 14, bulge: 0.006),
+        .init(y: 0.200, w: width(0.2), d: 0.505, n: 14, bulge: 0.01),
+        .init(y: 0.280, w: width(0.28), d: 0.48, n: 14, pinch: 0.01, bulge: 0.012),
+        .init(y: 0.420, w: width(0.42), d: 0.415, n: 14, pinch: 0.035, bulge: 0.012),
+        .init(y: 0.530, w: width(0.53), d: 0.345, n: 14, pinch: 0.065, bulge: 0.009),
+        .init(y: 0.620, w: width(0.62), d: 0.275, n: 14, pinch: 0.095, bulge: 0.005),
+        .init(y: 0.680, w: width(0.68), d: 0.215, n: 14, pinch: 0.115),
+        .init(y: 0.733, w: width(0.733), d: 0.15, n: 14, pinch: 0.135),
     ]
 
     /// Open: the gussets unfold and the mouth widens.
@@ -788,10 +796,11 @@ final class BagRig {
         // (y, width, depth, fold depth). Cinched at 0.8 around the handle bases,
         // with a ruffle above the drawstring.
         let wrapped: [(Float, Float, Float, Float)] = [
-            (-0.04, 1.0, 0.54, 0.006), (-0.005, 1.15, 0.64, 0.01), (0.2, 1.19, 0.67, 0.012),
-            (0.45, 1.18, 0.66, 0.014), (0.62, 1.17, 0.64, 0.016), (0.72, 1.15, 0.6, 0.02),
-            (0.77, 1.08, 0.5, 0.024), (0.80, 0.8, 0.36, 0.026), (0.82, 0.57, 0.26, 0.022),
-            (0.84, 0.53, 0.25, 0.015), (0.87, 0.6, 0.3, 0.022), (0.9, 0.67, 0.34, 0.026),
+            (-0.05, 1.02, 0.56, 0.008), (-0.012, 1.19, 0.68, 0.014), (0.2, 1.23, 0.7, 0.018),
+            (0.45, 1.22, 0.69, 0.022), (0.62, 1.2, 0.66, 0.026), (0.72, 1.16, 0.6, 0.03),
+            (0.775, 1.07, 0.5, 0.034), (0.805, 0.84, 0.38, 0.034), (0.828, 0.6, 0.28, 0.026),
+            (0.846, 0.54, 0.26, 0.016), (0.872, 0.6, 0.3, 0.022), (0.9, 0.67, 0.35, 0.026),
+            (0.922, 0.71, 0.38, 0.018),
         ]
         // Loosened: the drawstring lets go and the top opens wide.
         let loose: [(Float, Float, Float, Float)] = wrapped.map { y, w, d, g in
@@ -799,8 +808,8 @@ final class BagRig {
             return (y, w + (1.2 - w) * t, d + (0.7 - d) * t, g * (1 - 0.5 * t))
         }
         func mesh(_ rows: [(Float, Float, Float, Float)]) -> RawMesh {
-            Mesh.clothMesh(rows.map { Mesh.Section(y: $0.0, w: $0.1, d: $0.2, n: 4.5) },
-                           gathers: rows.map(\.3), folds: 17, segments: 160)
+            Mesh.clothMesh(rows.map { Mesh.Section(y: $0.0, w: $0.1, d: $0.2, n: 4) },
+                           gathers: rows.map(\.3), folds: 13, segments: 200)
         }
         let cloth = BlendedMesh(mesh(wrapped), mesh(loose), materials: [cotton])
         dustCloth = cloth
@@ -809,16 +818,16 @@ final class BagRig {
         // Drawstring cords with knotted ends.
         for x: Float in [-0.035, 0.035] {
             let pivot = SCNNode()
-            pivot.simdPosition = [x, 0.83, 0.125]
-            let cord = SCNCylinder(radius: 0.006, height: 0.2)
+            pivot.simdPosition = [x, 0.838, 0.14]
+            let cord = SCNCylinder(radius: 0.0075, height: 0.26)
             cord.materials = [cotton]
             let cordNode = SCNNode(geometry: cord)
-            cordNode.simdPosition = [0, -0.1, 0]
+            cordNode.simdPosition = [0, -0.13, 0]
             pivot.addChildNode(cordNode)
-            let knot = SCNSphere(radius: 0.014)
+            let knot = SCNSphere(radius: 0.017)
             knot.materials = [cotton]
             let knotNode = SCNNode(geometry: knot)
-            knotNode.simdPosition = [0, -0.205, 0]
+            knotNode.simdPosition = [0, -0.265, 0]
             pivot.addChildNode(knotNode)
             dustBag.addChildNode(pivot)
             cords.append(pivot)
@@ -831,6 +840,8 @@ final class BagRig {
     /// 0 wrapped … 1 out of the dust bag. The drawstring loosens, then the
     /// cloth slips down off the bag and drops away.
     func setDust(_ u: Float, cordAngle: Float = 0, roll: Float = 0) {
+        clochePivot.isHidden = u < 0.7
+        lockPivot.isHidden = u < 0.7
         let loosen = smoothstep(0, 0.35, u)
         let slide = smoothstep(0.25, 1, u)
         dustCloth?.set(loosen)
@@ -839,7 +850,7 @@ final class BagRig {
         dustBag.isHidden = u > 0.995
         for (i, cord) in cords.enumerated() {
             let spread: Float = i == 0 ? -1 : 1
-            cord.simdPosition = [spread * (0.035 + 0.25 * loosen), 0.83, 0.125 + 0.21 * loosen]
+            cord.simdPosition = [spread * (0.035 + 0.25 * loosen), 0.838, 0.14 + 0.2 * loosen]
             cord.simdEulerAngles = [-0.25 * (1 - loosen), 0, cordAngle * (i == 0 ? 1 : 0.8) - roll + spread * 0.1]
         }
     }

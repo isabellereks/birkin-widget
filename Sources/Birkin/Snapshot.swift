@@ -15,9 +15,9 @@ enum Snapshot {
         let out = URL(fileURLWithPath: dir)
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 
-        let looks: [(String, LeatherTexture, Hardware, Double, Float)] = [0, 0.2, 0.5, 1].map {
-            ("rose-sakura", .togo, .gold, 0, Float($0))
-        }
+        let looks: [(String, LeatherTexture, Hardware, Double, Float)] = [
+            ("rose-sakura", .togo, .gold, 0, 0), ("rose-sakura", .togo, .gold, 0, 1), ("craie", .togo, .gold, 0, 0),
+        ]
         for (id, texture, hardware, swing, flap) in looks {
             let rig = BagRig()
             rig.apply(leather: Leather.with(id: id), texture: texture, hardware: hardware)
