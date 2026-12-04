@@ -1,0 +1,185 @@
+import CoreGraphics
+import Foundation
+
+/// A damped spring.
+struct Spring {
+    var x: Double = 0
+    var v: Double = 0
+
+    mutating func step(to target: Double, k: Double, c: Double, dt: Double) {
+        v += (-k * (x - target) - c * v) * dt
+        x += v * dt
+    }
+
+    func isResting(at target: Double, tolerance: Double = 1e-3) -> Bool {
+        abs(x - target) < tolerance && abs(v) < tolerance * 4
+    }
+}
+
+/// A pendulum hanging from a pivot that can accelerate.
+/// `angle` is measured from straight down, counter-clockwise on screen.
+struct Pendulum {
+    var angle: Double = 0
+    var velocity: Double = 0
+    var acceleration: Double = 0
+
+    mutating func step(length: Double, gravity: Double, pivotAccel a: CGVector, damping: Double, dt: Double) {
+        acceleration = -((gravity + a.dy) / length) * sin(angle)
+            - (a.dx / length) * cos(angle)
+            - damping * velocity
+        velocity += acceleration * dt
+        angle += velocity * dt
+    }
+
+    var isResting: Bool { abs(angle) < 1e-3 && abs(velocity) < 4e-3 }
+}
+
+/// All the motion of the bag: the window being dragged and thrown around
+/// the screen, the bag swinging from its handles, the padlock and clochette
+/// dangling, the flap opening and the little squashes.
+/// Units are screen points and seconds.
+struct BagPhysics {
+    static let gravity = 3800.0
+
+    // Window motion.
+    var origin: CGPoint = .zero
+    var velocity = CGVector.zero
+    var dragging = false
+    var dragTarget: CGPoint = .zero
+    var bounds = CGRect.infinite
+    var scale = 1.0
+
+    private var lastVelocity = CGVector.zero
+    private(set) var accel = CGVector.zero
+    private var filteredVelocity = CGVector.zero
+
+    // Bag motion.
+    var swing = Pendulum()
+    var yaw = Spring(x: BagPhysics.restYaw)
+    var lock = Pendulum()
+    var cloche = Pendulum()
+    var squash = Spring()
+    var flap = Spring()
+    var hover = Spring()
+    var hop = Spring()
+
+    var flapTarget = 0.0
+    var hovering = false
+    var time = 0.0
+
+    static let restYaw = 0.26
+
+    var isMoving: Bool { abs(velocity.dx) > 4 || abs(velocity.dy) > 4 }
+
+    var isSettled: Bool {
+        !dragging && !isMoving
+            && swing.isResting && lock.isResting && cloche.isResting
+            && abs(remainder(yaw.x - Self.restYaw, 2 * .pi)) < 1e-3 && abs(yaw.v) < 4e-3
+            && squash.isResting(at: 0) && hop.isResting(at: 0)
+            && flap.isResting(at: flapTarget) && hover.isResting(at: hovering ? 1 : 0)
+    }
+
+    /// Lets go of a drag, keeping the throw.
+    mutating func release() {
+        dragging = false
+        let maxSpeed = 4200.0
+        let speed = hypot(filteredVelocity.dx, filteredVelocity.dy)
+        let k = speed > maxSpeed ? maxSpeed / speed : 1
+        velocity = CGVector(dx: filteredVelocity.dx * k, dy: filteredVelocity.dy * k)
+    }
+
+    mutating func step(_ dt: Double) {
+        time += dt
+        let previous = origin
+
+        if dragging {
+            origin = dragTarget
+        } else if isMoving {
+            origin.x += velocity.dx * dt
+            origin.y += velocity.dy * dt
+            let friction = exp(-2.4 * dt)
+            velocity.dx *= friction
+            velocity.dy *= friction
+            bounce()
+        } else {
+            velocity = .zero
+        }
+
+        // Velocity and acceleration of the window, smoothed so mouse jitter
+        // doesn't shake the bag.
+        let raw = CGVector(dx: (origin.x - previous.x) / dt, dy: (origin.y - previous.y) / dt)
+        let alpha = 1 - exp(-dt / 0.03)
+        filteredVelocity.dx += (raw.dx - filteredVelocity.dx) * alpha
+        filteredVelocity.dy += (raw.dy - filteredVelocity.dy) * alpha
+        let current = dragging ? filteredVelocity : velocity
+        var a = CGVector(dx: (current.dx - lastVelocity.dx) / dt, dy: (current.dy - lastVelocity.dy) / dt)
+        lastVelocity = current
+        let limit = 26000.0 * scale
+        let mag = hypot(a.dx, a.dy)
+        if mag > limit { a.dx *= limit / mag; a.dy *= limit / mag }
+        let beta = 1 - exp(-dt / 0.022)
+        accel.dx += (a.dx - accel.dx) * beta
+        accel.dy += (a.dy - accel.dy) * beta
+
+        // Integrate the swinging parts in small substeps for stability.
+        let substeps = max(1, Int((dt / (1.0 / 240)).rounded(.up)))
+        let h = dt / Double(substeps)
+        let length = 115 * scale
+        for _ in 0..<substeps {
+            swing.step(length: length, gravity: Self.gravity, pivotAccel: accel, damping: 2.3, dt: h)
+            // Soft stop so a wild throw can't flip the bag over.
+            if abs(swing.angle) > 0.95 {
+                swing.velocity -= (swing.angle - copysign(0.95, swing.angle)) * 60 * h
+            }
+
+            // The padlock and clochette hang from points on the swinging bag.
+            func pivotAccel(radius: Double) -> CGVector {
+                let r = radius * scale
+                return CGVector(
+                    dx: accel.dx + r * swing.acceleration * cos(swing.angle),
+                    dy: accel.dy + r * swing.acceleration * sin(swing.angle)
+                )
+            }
+            lock.step(length: 16 * scale, gravity: Self.gravity, pivotAccel: pivotAccel(radius: 80),
+                      damping: 1.3, dt: h)
+            cloche.step(length: 26 * scale, gravity: Self.gravity, pivotAccel: pivotAccel(radius: 50),
+                        damping: 1.1, dt: h)
+
+            // Turn into the direction of travel a little while dragged.
+            let lean = dragging ? max(-0.35, min(0.35, -filteredVelocity.dx * 0.00012)) : 0
+            let offset = remainder(yaw.x - (Self.restYaw + lean), 2 * .pi)
+            yaw.v += (-16 * offset - 3.2 * yaw.v) * h
+            yaw.x += yaw.v * h
+
+            squash.step(to: 0, k: 340, c: 10, dt: h)
+            hop.step(to: 0, k: 220, c: 9, dt: h)
+            flap.step(to: flapTarget, k: 26, c: 10.5, dt: h)
+            hover.step(to: hovering ? 1 : 0, k: 210, c: 24, dt: h)
+        }
+    }
+
+    private mutating func bounce() {
+        let restitution = 0.5
+        if origin.x < bounds.minX { origin.x = bounds.minX; velocity.dx = abs(velocity.dx) * restitution }
+        if origin.x > bounds.maxX { origin.x = bounds.maxX; velocity.dx = -abs(velocity.dx) * restitution }
+        if origin.y < bounds.minY { origin.y = bounds.minY; velocity.dy = abs(velocity.dy) * restitution }
+        if origin.y > bounds.maxY { origin.y = bounds.maxY; velocity.dy = -abs(velocity.dy) * restitution }
+    }
+
+    // MARK: - Kicks
+
+    mutating func jiggle(_ strength: Double = 1) {
+        squash.v += 2.4 * strength
+        lock.velocity += 7 * strength
+        cloche.velocity -= 5 * strength
+    }
+
+    mutating func tap() {
+        hop.v += 2.2
+        jiggle(0.8)
+    }
+
+    mutating func spin(_ amount: Double) {
+        yaw.v += amount
+    }
+}

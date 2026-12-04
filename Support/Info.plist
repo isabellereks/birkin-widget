@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>Birkin</string>
+	<key>CFBundleDisplayName</key>
+	<string>Birkin</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.isabellereks.birkin</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleExecutable</key>
+	<string>Birkin</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Birkin moves the files you drop on it from your Desktop into the bag.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Birkin moves the files you drop on it from Documents into the bag.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Birkin moves the files you drop on it from Downloads into the bag.</string>
+</dict>
+</plist>

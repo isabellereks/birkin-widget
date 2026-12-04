@@ -1,0 +1,310 @@
+import AppKit
+import simd
+
+/// Procedural textures, generated once at launch and cached.
+/// Everything tiles seamlessly so it can repeat across the bag.
+@MainActor
+enum Textures {
+    private static var normalCache: [LeatherTexture: CGImage] = [:]
+
+    static func normalMap(for texture: LeatherTexture) -> CGImage {
+        if let cached = normalCache[texture] { return cached }
+        let size = 256
+        let height: [Float]
+        let strength: Float
+        switch texture {
+        case .togo:
+            // Irregular, slightly veined pebbles with fine wrinkles between them.
+            height = add(
+                worleyPebbles(size: size, cells: 30, seed: 11, crease: 2.2, dome: 0.45, warp: 0.6),
+                valueNoise(size: size, cells: 64, seed: 2), 0.12
+            )
+            strength = 2.6
+        case .clemence:
+            // Like Togo but larger, flatter and slouchier.
+            height = add(
+                worleyPebbles(size: size, cells: 19, seed: 23, crease: 1.4, dome: 0.3, warp: 0.8),
+                valueNoise(size: size, cells: 48, seed: 4), 0.1
+            )
+            strength = 2.0
+        case .epsom:
+            // Fine, very even embossed grain with a faint linear structure.
+            height = add(
+                worleyPebbles(size: size, cells: 64, seed: 5, crease: 3.2, dome: 0.1, warp: 0.15),
+                streaks(size: size, seed: 9), 0.3
+            )
+            strength = 2.2
+        case .chevre:
+            // Goatskin: small, crisp, pronounced grain.
+            height = worleyPebbles(size: size, cells: 46, seed: 37, crease: 3.0, dome: 0.55, warp: 0.5)
+            strength = 2.6
+        case .swift:
+            // Smooth calf with barely visible pores.
+            height = add(valueNoise(size: size, cells: 96, seed: 31), valueNoise(size: size, cells: 24, seed: 8), 0.4)
+            strength = 0.6
+        case .box:
+            height = valueNoise(size: size, cells: 16, seed: 12)
+            strength = 0.15
+        case .croc:
+            height = porosusScales(size: size, seed: 3)
+            strength = 5.0
+        case .ostrich:
+            height = add(
+                worleyPebbles(size: size, cells: 52, seed: 17, crease: 1.6, dome: 0.15, warp: 0.4),
+                quills(size: size, seed: 41), 1.3
+            )
+            strength = 3.0
+        }
+        let image = normalImage(from: height, size: size, strength: strength)
+        normalCache[texture] = image
+        return image
+    }
+
+    // MARK: - Height fields
+
+    /// Worley noise: raised pebbles separated by creases, like Togo grain.
+    private static func worleyPebbles(size: Int, cells: Int, seed: UInt64, crease: Double, dome: Double, warp: Double = 0) -> [Float] {
+        var rng = SplitMix(seed)
+        let cs = Double(size) / Double(cells)
+        var points = [SIMD2<Double>](repeating: .zero, count: cells * cells)
+        for j in 0..<cells {
+            for i in 0..<cells {
+                points[j * cells + i] = SIMD2(Double(i) + 0.1 + rng.unit() * 0.8,
+                                              Double(j) + 0.1 + rng.unit() * 0.8) * cs
+            }
+        }
+        var h = [Float](repeating: 0, count: size * size)
+        let fsize = Double(size)
+        // Domain warp so pebbles come out irregular rather than evenly round.
+        let wx = valueNoise(size: size, cells: 8, seed: seed &+ 101)
+        let wy = valueNoise(size: size, cells: 8, seed: seed &+ 202)
+        for y in 0..<size {
+            for x in 0..<size {
+                var p = SIMD2(Double(x) + 0.5, Double(y) + 0.5)
+                if warp > 0 {
+                    let i = y * size + x
+                    p.x += (Double(wx[i]) - 0.5) * cs * warp * 2
+                    p.y += (Double(wy[i]) - 0.5) * cs * warp * 2
+                    p.x = (p.x + fsize).truncatingRemainder(dividingBy: fsize)
+                    p.y = (p.y + fsize).truncatingRemainder(dividingBy: fsize)
+                }
+                let ci = min(cells - 1, Int(p.x / cs)), cj = min(cells - 1, Int(p.y / cs))
+                var f1 = Double.greatestFiniteMagnitude, f2 = f1
+                for dj in -1...1 {
+                    for di in -1...1 {
+                        var ni = ci + di, nj = cj + dj
+                        var off = SIMD2<Double>(0, 0)
+                        if ni < 0 { ni += cells; off.x = -fsize } else if ni >= cells { ni -= cells; off.x = fsize }
+                        if nj < 0 { nj += cells; off.y = -fsize } else if nj >= cells { nj -= cells; off.y = fsize }
+                        let d = simd_distance(p, points[nj * cells + ni] + off)
+                        if d < f1 { f2 = f1; f1 = d } else if d < f2 { f2 = d }
+                    }
+                }
+                let edge = min(1, (f2 - f1) / cs * crease)
+                let domeShape = 1 - dome * min(1, (f1 / cs) * (f1 / cs))
+                h[y * size + x] = Float(edge.squareRoot() * domeShape)
+            }
+        }
+        return h
+    }
+
+    /// Porosus crocodile: rows of squarish, domed scales of uneven length with
+    /// deep grooves, each with the small follicle pore porosus is known for.
+    private static func porosusScales(size: Int, seed: UInt64) -> [Float] {
+        var rng = SplitMix(seed)
+        let rows = 7
+        let rowH = Double(size) / Double(rows)
+        var bounds: [[Double]] = []
+        var pores: [[Double]] = []
+        for _ in 0..<rows {
+            var b: [Double] = [0]
+            var x = 0.0
+            while true {
+                x += rowH * (0.75 + rng.unit() * 0.6)
+                if x > Double(size) - rowH * 0.5 { break }
+                b.append(x)
+            }
+            b.append(Double(size))
+            bounds.append(b)
+            pores.append((0..<b.count).map { _ in 0.3 + rng.unit() * 0.4 })
+        }
+        let wobble = valueNoise(size: size, cells: 6, seed: seed &+ 7)
+        var h = [Float](repeating: 0, count: size * size)
+        for y in 0..<size {
+            for xi in 0..<size {
+                let wy = Double(y) + (Double(wobble[y * size + xi]) - 0.5) * rowH * 0.25
+                let yy = (wy + Double(size)).truncatingRemainder(dividingBy: Double(size))
+                let r = min(rows - 1, Int(yy / rowH))
+                let fy = yy - Double(r) * rowH
+                let b = bounds[r]
+                let fx = Double(xi) + 0.5
+                var k = 0
+                while k + 1 < b.count - 1 && fx >= b[k + 1] { k += 1 }
+                let dx = min(fx - b[k], b[k + 1] - fx)
+                let dy = min(fy, rowH - fy)
+                let groove = min(1, min(dx, dy) / 6.0)
+                let w = b[k + 1] - b[k]
+                let cx = (fx - b[k]) / w - 0.5, cy = fy / rowH - 0.5
+                var v = groove.squareRoot() * (1 - 0.5 * (cx * cx + cy * cy))
+                // Pore: a tiny dimple near the lower part of the scale.
+                let pd = hypot((cx - (pores[r][k] - 0.5)) * w, (cy - 0.22) * rowH)
+                if pd < 2.2 { v -= 0.25 * (1 - pd / 2.2) }
+                h[y * size + xi] = Float(v)
+            }
+        }
+        return h
+    }
+
+    /// Ostrich: sparse round quill bumps.
+    private static func quills(size: Int, seed: UInt64) -> [Float] {
+        var rng = SplitMix(seed)
+        var h = [Float](repeating: 0, count: size * size)
+        let count = 42
+        let radius = 9.0
+        for _ in 0..<count {
+            let cx = rng.unit() * Double(size), cy = rng.unit() * Double(size)
+            let r = radius * (0.75 + rng.unit() * 0.5)
+            let ri = Int(r.rounded(.up)) + 1
+            for oy in -ri...ri {
+                for ox in -ri...ri {
+                    let d = (Double(ox * ox + oy * oy)).squareRoot() / r
+                    guard d < 1 else { continue }
+                    let x = (Int(cx) + ox + size) % size
+                    let y = (Int(cy) + oy + size) % size
+                    // Raised quill bump with a small hole in the middle.
+                    var bump = Float((1 - d * d).squareRoot())
+                    if d < 0.22 { bump -= 0.5 * Float(1 - d / 0.22) }
+                    h[y * size + x] = max(h[y * size + x], bump)
+                }
+            }
+        }
+        return h
+    }
+
+    /// Faint diagonal streaks, for Epsom's pressed grain.
+    private static func streaks(size: Int, seed: UInt64) -> [Float] {
+        var rng = SplitMix(seed)
+        let phases = (0..<4).map { _ in rng.unit() * .pi * 2 }
+        var h = [Float](repeating: 0, count: size * size)
+        let k = 2 * Double.pi / Double(size)
+        for y in 0..<size {
+            for x in 0..<size {
+                let u = Double(x + y) * k
+                let v = Double(x - y) * k
+                let s = sin(u * 24 + phases[0]) * 0.5 + sin(v * 9 + phases[1]) * 0.3
+                    + sin(u * 41 + phases[2]) * 0.2
+                h[y * size + x] = Float(s * 0.5 + 0.5)
+            }
+        }
+        return h
+    }
+
+    private static func add(_ a: [Float], _ b: [Float], _ weight: Float) -> [Float] {
+        zip(a, b).map { $0 + $1 * weight }
+    }
+
+    /// Tileable smooth value noise in 0...1.
+    private static func valueNoise(size: Int, cells: Int, seed: UInt64) -> [Float] {
+        var rng = SplitMix(seed)
+        let lattice = (0..<(cells * cells)).map { _ in Float(rng.unit()) }
+        var h = [Float](repeating: 0, count: size * size)
+        let cs = Float(size) / Float(cells)
+        for y in 0..<size {
+            let fy = Float(y) / cs
+            let j0 = Int(fy) % cells, j1 = (j0 + 1) % cells
+            var ty = fy - Float(Int(fy)); ty = ty * ty * (3 - 2 * ty)
+            for x in 0..<size {
+                let fx = Float(x) / cs
+                let i0 = Int(fx) % cells, i1 = (i0 + 1) % cells
+                var tx = fx - Float(Int(fx)); tx = tx * tx * (3 - 2 * tx)
+                let a = lattice[j0 * cells + i0], b = lattice[j0 * cells + i1]
+                let c = lattice[j1 * cells + i0], d = lattice[j1 * cells + i1]
+                h[y * size + x] = (a + (b - a) * tx) + ((c + (d - c) * tx) - (a + (b - a) * tx)) * ty
+            }
+        }
+        return h
+    }
+
+    private static func normalImage(from h: [Float], size: Int, strength: Float) -> CGImage {
+        var px = [UInt8](repeating: 255, count: size * size * 4)
+        for y in 0..<size {
+            for x in 0..<size {
+                let l = h[y * size + (x - 1 + size) % size]
+                let r = h[y * size + (x + 1) % size]
+                let u = h[((y - 1 + size) % size) * size + x]
+                let d = h[((y + 1) % size) * size + x]
+                let n = simd_normalize(SIMD3<Float>((l - r) * strength, (d - u) * strength, 1))
+                let i = (y * size + x) * 4
+                px[i] = UInt8(max(0, min(255, (n.x * 0.5 + 0.5) * 255)))
+                px[i + 1] = UInt8(max(0, min(255, (n.y * 0.5 + 0.5) * 255)))
+                px[i + 2] = UInt8(max(0, min(255, (n.z * 0.5 + 0.5) * 255)))
+            }
+        }
+        return makeImage(px, width: size, height: size, space: CGColorSpaceCreateDeviceRGB())
+    }
+
+    // MARK: - Lighting environment
+
+    /// A soft studio: warm top, grey horizon, two soft boxes for highlights on the hardware.
+    static func environment() -> CGImage {
+        let w = 256, h = 128
+        var px = [UInt8](repeating: 255, count: w * h * 4)
+        let top = SIMD3<Double>(1.0, 0.98, 0.95)
+        let horizon = SIMD3<Double>(0.82, 0.81, 0.84)
+        let ground = SIMD3<Double>(0.30, 0.28, 0.29)
+        func dir(_ az: Double, _ el: Double) -> SIMD3<Double> {
+            SIMD3(cos(el) * sin(az), sin(el), cos(el) * cos(az))
+        }
+        let key = dir(-0.7, 0.65), rim = dir(2.3, 0.35)
+        for y in 0..<h {
+            let el = (0.5 - (Double(y) + 0.5) / Double(h)) * .pi
+            for x in 0..<w {
+                let az = (Double(x) + 0.5) / Double(w) * 2 * .pi - .pi
+                var c: SIMD3<Double>
+                if el > 0 {
+                    c = simd_mix(horizon, top, SIMD3(repeating: pow(el / (.pi / 2), 0.6)))
+                } else {
+                    c = simd_mix(horizon, ground, SIMD3(repeating: pow(-el / (.pi / 2), 0.5)))
+                }
+                let d = dir(az, el)
+                let k = exp(-pow(acos(min(1, simd_dot(d, key))) / 0.32, 2)) * 1.3
+                let r = exp(-pow(acos(min(1, simd_dot(d, rim))) / 0.25, 2)) * 0.7
+                c += SIMD3(repeating: k + r)
+                let i = (y * w + x) * 4
+                px[i] = UInt8(min(255, c.x * 255))
+                px[i + 1] = UInt8(min(255, c.y * 255))
+                px[i + 2] = UInt8(min(255, c.z * 255))
+            }
+        }
+        return makeImage(px, width: w, height: h, space: CGColorSpace(name: CGColorSpace.sRGB)!)
+    }
+
+    private static func makeImage(_ px: [UInt8], width: Int, height: Int, space: CGColorSpace) -> CGImage {
+        let data = Data(px) as CFData
+        let provider = CGDataProvider(data: data)!
+        return CGImage(
+            width: width, height: height,
+            bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+            space: space,
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+            provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent
+        )!
+    }
+}
+
+struct SplitMix {
+    private var state: UInt64
+    init(_ seed: UInt64) { state = seed }
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+
+    mutating func unit() -> Double {
+        Double(next() >> 11) / Double(UInt64(1) << 53)
+    }
+}

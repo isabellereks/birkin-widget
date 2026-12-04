@@ -1,0 +1,104 @@
+import AppKit
+import SceneKit
+import SwiftUI
+
+/// Development aid: `BIRKIN_SNAPSHOT=<dir> Birkin` renders the bag and the picker
+/// offscreen to PNGs and quits, so visuals can be checked without screen capture.
+@MainActor
+enum Snapshot {
+    static func runIfRequested(model: BagModel) -> Bool {
+        if let path = ProcessInfo.processInfo.environment["BIRKIN_ICON"] {
+            renderIcon(to: URL(fileURLWithPath: path))
+            return true
+        }
+        guard let dir = ProcessInfo.processInfo.environment["BIRKIN_SNAPSHOT"] else { return false }
+        let out = URL(fileURLWithPath: dir)
+        try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+
+        let looks: [(String, LeatherTexture, Hardware, Double, Float)] = [
+            ("rose-sakura", .togo, .gold, 0, 0),
+            ("noir", .togo, .gold, 0, 1),
+            ("gold", .epsom, .gold, 0, 0.45),
+            ("rose-shocking", .croc, .palladium, -0.3, 0),
+            ("craie", .ostrich, .gold, 0, 0),
+        ]
+        for (id, texture, hardware, swing, flap) in looks {
+            let rig = BagRig()
+            rig.apply(leather: Leather.with(id: id), texture: texture, hardware: hardware)
+            rig.pivot.simdOrientation = simd_quatf(angle: Float(swing), axis: [0, 0, 1])
+                * simd_quatf(angle: Float(BagPhysics.restYaw), axis: [0, 1, 0])
+            rig.pose(open: flap, lockAngle: 0, clocheAngle: 0, roll: Float(swing))
+            let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
+            renderer.scene = rig.scene
+            renderer.pointOfView = rig.camera
+            let image = renderer.snapshot(atTime: 0, with: CGSize(width: 800, height: 760), antialiasingMode: .multisampling4X)
+            write(image, to: out.appendingPathComponent("bag-\(id)-\(texture.rawValue)-\(Int(flap * 100)).png"), background: .white)
+        }
+
+        for (name, scheme) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            let view = StudioView(model: model, floating: true)
+                .environment(\.colorScheme, scheme == .aqua ? .light : .dark)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 2
+            if let image = renderer.nsImage {
+                write(image, to: out.appendingPathComponent("studio-\(name).png"),
+                      background: scheme == .aqua ? NSColor(white: 0.85, alpha: 1) : NSColor(white: 0.2, alpha: 1))
+            }
+        }
+        return true
+    }
+
+    /// The 1024pt app icon: the bag on a soft macOS-style rounded square.
+    private static func renderIcon(to url: URL) {
+        let rig = BagRig()
+        rig.apply(leather: .default, texture: .togo, hardware: .gold)
+        rig.pivot.simdOrientation = simd_quatf(angle: 0.32, axis: [0, 1, 0])
+        rig.camera.camera?.fieldOfView = 15
+        let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
+        renderer.scene = rig.scene
+        renderer.pointOfView = rig.camera
+        let bag = renderer.snapshot(atTime: 0, with: CGSize(width: 1024, height: 1024), antialiasingMode: .multisampling4X)
+
+        let size = NSSize(width: 1024, height: 1024)
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1024, pixelsHigh: 1024,
+                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        rep.size = size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        // Standard macOS icon grid: 824pt rounded square centred in 1024.
+        let tile = NSRect(x: 100, y: 100, width: 824, height: 824)
+        let path = NSBezierPath(roundedRect: tile, xRadius: 185, yRadius: 185)
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.25)
+        shadow.shadowBlurRadius = 20
+        shadow.shadowOffset = NSSize(width: 0, height: -10)
+        NSGraphicsContext.current?.saveGraphicsState()
+        shadow.set()
+        NSColor.white.setFill()
+        path.fill()
+        NSGraphicsContext.current?.restoreGraphicsState()
+        NSGradient(colors: [NSColor(srgbRed: 1, green: 0.97, blue: 0.97, alpha: 1),
+                            NSColor(srgbRed: 0.96, green: 0.87, blue: 0.89, alpha: 1)])?
+            .draw(in: path, angle: -90)
+        path.addClip()
+        bag.draw(in: tile.insetBy(dx: 40, dy: 40).offsetBy(dx: 0, dy: 24))
+        NSGraphicsContext.restoreGraphicsState()
+        try? rep.representation(using: .png, properties: [:])?.write(to: url)
+    }
+
+    private static func write(_ image: NSImage, to url: URL, background: NSColor) {
+        let size = image.size
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
+                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        rep.size = size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        background.setFill()
+        NSRect(origin: .zero, size: size).fill()
+        image.draw(in: NSRect(origin: .zero, size: size))
+        NSGraphicsContext.restoreGraphicsState()
+        try? rep.representation(using: .png, properties: [:])?.write(to: url)
+    }
+}

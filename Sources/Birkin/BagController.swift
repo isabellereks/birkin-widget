@@ -1,0 +1,593 @@
+import AppKit
+import Combine
+import SceneKit
+import SwiftUI
+import simd
+
+/// Borderless, transparent window the bag lives in.
+final class BagPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+/// SceneKit view that forwards input to the controller.
+final class BagSceneView: SCNView {
+    weak var controller: BagController?
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) { controller?.mouseDown(event) }
+    override func mouseDragged(with event: NSEvent) { controller?.mouseDragged(event) }
+    override func mouseUp(with event: NSEvent) { controller?.mouseUp(event) }
+    override func rightMouseDown(with event: NSEvent) { controller?.toggleStudio() }
+    override func scrollWheel(with event: NSEvent) { controller?.scroll(event) }
+    override func magnify(with event: NSEvent) { controller?.magnify(event) }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        controller?.dropUpdated(sender) ?? []
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        controller?.dropUpdated(sender) ?? []
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) { controller?.dropExited() }
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool { true }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        controller?.performDrop(sender) ?? false
+    }
+}
+
+/// Hosting view that never takes clicks, for the count pill.
+final class PassthroughHostingView<Content: View>: NSHostingView<Content> {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+final class PillState: ObservableObject {
+    @Published var text = "Empty"
+    @Published var visible = false
+}
+
+struct CountPill: View {
+    @ObservedObject var state: PillState
+
+    var body: some View {
+        Text(state.text)
+            .font(.system(size: 11, weight: .semibold, design: .rounded))
+            .monospacedDigit()
+            .contentTransition(.numericText())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(Capsule().fill(.black.opacity(0.82)))
+            .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+            .opacity(state.visible ? 1 : 0)
+            .scaleEffect(state.visible ? 1 : 0.85, anchor: .bottom)
+            .offset(y: state.visible ? 0 : 4)
+            .animation(.spring(response: 0.32, dampingFraction: 0.78), value: state.visible)
+            .animation(.spring(response: 0.3, dampingFraction: 0.8), value: state.text)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+@MainActor
+final class BagController: NSObject {
+    private let model: BagModel
+    private let rig = BagRig()
+    private let panel: BagPanel
+    private let sceneView: BagSceneView
+    private let pill = PillState()
+    private let pillView: PassthroughHostingView<CountPill>
+    private lazy var studio = StudioPanelController(model: model)
+
+    private var physics = BagPhysics()
+    private var link: CADisplayLink?
+    private var lastTimestamp: CFTimeInterval = 0
+    private var monitors: [Any] = []
+    private var pointerTimer: Timer?
+    private var cancellables: Set<AnyCancellable> = []
+
+    private var grabOffset = CGPoint.zero
+    private var mouseDownAt = CGPoint.zero
+    private var mouseDownTime: CFTimeInterval = 0
+    private var draggedFar = false
+    private var dropHovering = false
+    private var pointerOverBag = false
+    private var ignoringMouse = true
+    private var pillHoldUntil: CFTimeInterval = 0
+
+    private struct Falling {
+        let node: SCNNode
+        let start: SIMD3<Float>
+        let control: SIMD3<Float>
+        let delay: Double
+        var elapsed: Double = 0
+    }
+    private var falling: [Falling] = []
+    private var closeFlapAt: CFTimeInterval?
+
+    private static let baseSize = CGSize(width: 400, height: 380)
+    private static let originKey = "bagOrigin"
+
+    init(model: BagModel) {
+        self.model = model
+        let size = Self.baseSize
+        panel = BagPanel(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered, defer: false
+        )
+        sceneView = BagSceneView(frame: NSRect(origin: .zero, size: size))
+        pillView = PassthroughHostingView(rootView: CountPill(state: pill))
+        super.init()
+        configurePanel()
+        configureSceneView()
+        bindModel()
+        startPointerTracking()
+        model.onBringHere = { [weak self] in self?.bringHere() }
+    }
+
+    func show() {
+        panel.orderFrontRegardless()
+        wake()
+    }
+
+    // MARK: - Setup
+
+    private func configurePanel() {
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.hidesOnDeactivate = false
+        panel.isMovable = false
+        panel.acceptsMouseMovedEvents = true
+        panel.ignoresMouseEvents = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+
+        let container = NSView(frame: panel.contentRect(forFrameRect: panel.frame))
+        container.wantsLayer = true
+        container.layer?.backgroundColor = .clear
+        sceneView.autoresizingMask = [.width, .height]
+        container.addSubview(sceneView)
+        container.addSubview(pillView)
+        panel.contentView = container
+    }
+
+    private func configureSceneView() {
+        sceneView.controller = self
+        sceneView.scene = rig.scene
+        sceneView.pointOfView = rig.camera
+        sceneView.backgroundColor = .clear
+        sceneView.wantsLayer = true
+        sceneView.layer?.isOpaque = false
+        sceneView.antialiasingMode = .multisampling4X
+        sceneView.rendersContinuously = false
+        sceneView.isPlaying = false
+        sceneView.allowsCameraControl = false
+        sceneView.registerForDraggedTypes([.fileURL])
+    }
+
+    private func bindModel() {
+        Publishers.CombineLatest3(model.$leather, model.$texture, model.$hardware)
+            .sink { [weak self] leather, texture, hardware in
+                self?.rig.apply(leather: leather, texture: texture, hardware: hardware)
+                self?.physics.jiggle(0.4)
+                self?.wake()
+            }
+            .store(in: &cancellables)
+
+        model.$scale
+            .removeDuplicates()
+            .sink { [weak self] scale in self?.resize(to: scale) }
+            .store(in: &cancellables)
+
+        model.$alwaysOnTop
+            .sink { [weak self] onTop in
+                self?.panel.level = onTop
+                    ? .floating
+                    : NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
+            }
+            .store(in: &cancellables)
+
+        model.$idleFloat
+            .sink { [weak self] _ in self?.wake() }
+            .store(in: &cancellables)
+
+        model.$items
+            .map(\.count)
+            .removeDuplicates()
+            .sink { [weak self] _ in
+                guard let self else { return }
+                DispatchQueue.main.async { self.refreshPill(flash: true) }
+            }
+            .store(in: &cancellables)
+    }
+
+    // MARK: - Layout
+
+    private func resize(to scale: Double) {
+        let s = CGFloat(scale)
+        let newSize = CGSize(width: Self.baseSize.width * s, height: Self.baseSize.height * s)
+        let oldFrame = panel.frame
+        var origin: CGPoint
+        if oldFrame.width > 1, panel.isVisible {
+            // Keep the bag's centre where it was.
+            origin = CGPoint(x: oldFrame.midX - newSize.width / 2, y: oldFrame.midY - newSize.height / 2)
+        } else if let saved = UserDefaults.standard.string(forKey: Self.originKey) {
+            origin = NSPointFromString(saved)
+        } else {
+            let vf = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+            origin = CGPoint(x: vf.midX - newSize.width / 2, y: vf.midY - newSize.height / 2)
+        }
+        panel.setFrame(NSRect(origin: origin, size: newSize), display: true)
+        physics.scale = s
+        physics.origin = origin
+        updateBounds()
+        layoutPill()
+        wake()
+    }
+
+    private func layoutPill() {
+        let size = panel.frame.size
+        // The pill floats just above the top of the handles.
+        let top = sceneView.projectPoint(SCNVector3(0, CGFloat(BagRig.pivotBase.y) + 0.16, 0))
+        pillView.frame = NSRect(x: 0, y: top.y - 12, width: size.width, height: 28)
+    }
+
+    /// The window may travel past the screen edge by its transparent margins,
+    /// so it's the bag itself that bounces off the edges.
+    private func updateBounds() {
+        let frame = panel.frame
+        let screen = NSScreen.screens.first { $0.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) }
+            ?? NSScreen.main ?? NSScreen.screens[0]
+        let vf = screen.visibleFrame
+        let w = frame.width, h = frame.height
+        physics.bounds = CGRect(
+            x: vf.minX - w * 0.27,
+            y: vf.minY - h * 0.1,
+            width: max(1, vf.width - w + w * 0.54),
+            height: max(1, vf.height - h + h * 0.1 + h * 0.12)
+        )
+    }
+
+    private func bringHere() {
+        let mouse = NSEvent.mouseLocation
+        let size = panel.frame.size
+        physics.origin = CGPoint(x: mouse.x - size.width / 2, y: mouse.y - size.height * 0.6)
+        physics.velocity = .zero
+        panel.setFrameOrigin(physics.origin)
+        updateBounds()
+        physics.tap()
+        panel.orderFrontRegardless()
+        wake()
+    }
+
+    // MARK: - Pointer tracking & click-through
+
+    /// The window is mostly transparent; it only takes clicks where the bag is.
+    private func startPointerTracking() {
+        let handler: (NSEvent) -> Void = { [weak self] _ in
+            MainActor.assumeIsolated { self?.updatePointer() }
+        }
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged], handler: handler) {
+            monitors.append(m)
+        }
+        if let m = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged], handler: { e in
+            handler(e); return e
+        }) {
+            monitors.append(m)
+        }
+        // Drags coming from Finder don't always reach the monitors, so poll lightly too.
+        pointerTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 15, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updatePointer() }
+        }
+    }
+
+    private func updatePointer() {
+        if physics.dragging {
+            setIgnoresMouse(false)
+            return
+        }
+        let mouse = NSEvent.mouseLocation
+        guard panel.frame.contains(mouse) else {
+            setIgnoresMouse(true)
+            setPointerOver(false)
+            return
+        }
+        let point = sceneView.convert(panel.convertPoint(fromScreen: mouse), from: nil)
+        let over = isOverBag(point)
+        setIgnoresMouse(!over)
+        setPointerOver(over)
+    }
+
+    private func isOverBag(_ point: CGPoint) -> Bool {
+        let hits = sceneView.hitTest(point, options: [
+            .categoryBitMask: BagRig.hitMask,
+            .searchMode: SCNHitTestSearchMode.any.rawValue,
+            .ignoreHiddenNodes: true,
+        ])
+        return !hits.isEmpty
+    }
+
+    private func setIgnoresMouse(_ ignore: Bool) {
+        guard ignore != ignoringMouse else { return }
+        ignoringMouse = ignore
+        panel.ignoresMouseEvents = ignore
+    }
+
+    private func setPointerOver(_ over: Bool) {
+        guard over != pointerOverBag else { return }
+        pointerOverBag = over
+        physics.hovering = over || dropHovering
+        if over { NSCursor.openHand.set() } else { NSCursor.arrow.set() }
+        refreshPill()
+        wake()
+    }
+
+    private func refreshPill(flash: Bool = false) {
+        if flash { pillHoldUntil = CACurrentMediaTime() + 1.6 }
+        pill.text = dropHovering ? "Toss it in" : model.countLabel
+        let show = pointerOverBag || dropHovering || physics.dragging || CACurrentMediaTime() < pillHoldUntil
+        if pill.visible != show { pill.visible = show }
+        if flash { wake() }
+    }
+
+    // MARK: - Mouse
+
+    func mouseDown(_ event: NSEvent) {
+        if event.clickCount == 2 {
+            model.openBag()
+            return
+        }
+        let mouse = NSEvent.mouseLocation
+        grabOffset = CGPoint(x: mouse.x - physics.origin.x, y: mouse.y - physics.origin.y)
+        mouseDownAt = mouse
+        mouseDownTime = CACurrentMediaTime()
+        draggedFar = false
+        physics.dragTarget = physics.origin
+        physics.dragging = true
+        NSCursor.closedHand.set()
+        studio.close()
+        wake()
+    }
+
+    func mouseDragged(_ event: NSEvent) {
+        guard physics.dragging else { return }
+        let mouse = NSEvent.mouseLocation
+        physics.dragTarget = CGPoint(x: mouse.x - grabOffset.x, y: mouse.y - grabOffset.y)
+        if hypot(mouse.x - mouseDownAt.x, mouse.y - mouseDownAt.y) > 3 { draggedFar = true }
+        wake()
+    }
+
+    func mouseUp(_ event: NSEvent) {
+        guard physics.dragging else { return }
+        if !draggedFar && CACurrentMediaTime() - mouseDownTime < 0.35 {
+            physics.dragging = false
+            physics.tap()
+        } else {
+            physics.release()
+        }
+        if pointerOverBag { NSCursor.openHand.set() }
+        refreshPill()
+        wake()
+    }
+
+    /// Pinch on a trackpad to resize the bag.
+    func magnify(_ event: NSEvent) {
+        model.scale = BagScale.clamp(model.scale * (1 + Double(event.magnification)))
+    }
+
+    func scroll(_ event: NSEvent) {
+        // ⌥-scroll resizes; plain scroll spins.
+        if event.modifierFlags.contains(.option) {
+            let dy = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY * 0.004 : event.scrollingDeltaY * 0.05
+            model.scale = BagScale.clamp(model.scale * (1 + Double(dy)))
+            return
+        }
+        let dx = event.hasPreciseScrollingDeltas ? event.scrollingDeltaX * 0.012 : event.scrollingDeltaX * 0.15
+        physics.spin(Double(dx))
+        wake()
+    }
+
+    func toggleStudio() {
+        studio.toggle(near: panel.frame)
+    }
+
+    // MARK: - Drag & drop
+
+    private func fileURLs(_ info: NSDraggingInfo) -> [URL] {
+        info.draggingPasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]
+        ) as? [URL] ?? []
+    }
+
+    private func operation(for info: NSDraggingInfo) -> NSDragOperation {
+        let mask = info.draggingSourceOperationMask
+        if mask.contains(.move) { return .move }
+        if mask.contains(.copy) { return .copy }
+        return mask.contains(.generic) ? .move : []
+    }
+
+    func dropUpdated(_ info: NSDraggingInfo) -> NSDragOperation {
+        let point = sceneView.convert(info.draggingLocation, from: nil)
+        guard isOverBag(point), !fileURLs(info).isEmpty else {
+            setDropHovering(false)
+            return []
+        }
+        setDropHovering(true)
+        return operation(for: info)
+    }
+
+    func dropExited() {
+        setDropHovering(false)
+    }
+
+    private func setDropHovering(_ on: Bool) {
+        guard on != dropHovering else { return }
+        dropHovering = on
+        physics.hovering = on || pointerOverBag
+        if falling.isEmpty { physics.flapTarget = on ? 1 : 0 }
+        if on { physics.lock.velocity += 4 }
+        refreshPill()
+        wake()
+    }
+
+    func performDrop(_ info: NSDraggingInfo) -> Bool {
+        let urls = fileURLs(info)
+        guard !urls.isEmpty else { return false }
+        let copy = operation(for: info) == .copy
+        let point = sceneView.convert(info.draggingLocation, from: nil)
+        dropHovering = false
+        let added = model.add(urls, copy: copy)
+        guard !added.isEmpty else {
+            physics.flapTarget = 0
+            refreshPill()
+            wake()
+            return false
+        }
+        throwIn(added, from: point)
+        return true
+    }
+
+    // MARK: - Falling files
+
+    /// Each file arcs up over the bag and drops in through the open flap.
+    private func throwIn(_ items: [BagItem], from viewPoint: CGPoint) {
+        physics.flapTarget = 1
+        let depth = sceneView.projectPoint(SCNVector3(rig.bag.simdWorldPosition)).z
+        let world = sceneView.unprojectPoint(SCNVector3(viewPoint.x, viewPoint.y, depth))
+        let origin = rig.bag.simdConvertPosition(SIMD3<Float>(Float(world.x), Float(world.y), Float(world.z)), from: nil)
+
+        var rng = SplitMix(UInt64(Date().timeIntervalSince1970 * 1000))
+        let shown = items.prefix(36)
+        for (i, item) in shown.enumerated() {
+            let node = rig.makeIcon(model.icon(for: item))
+            let spread: Float = shown.count > 1 ? 0.35 : 0
+            let start = origin + SIMD3<Float>(
+                (Float(rng.unit()) - 0.5) * spread,
+                (Float(rng.unit()) - 0.5) * spread,
+                0.35
+            )
+            let control = SIMD3<Float>(start.x * 0.45, max(start.y, BagRig.handleTop) + 0.55, 0.25)
+            node.simdPosition = start
+            node.opacity = 0
+            falling.append(Falling(node: node, start: start, control: control, delay: Double(i) * 0.045))
+        }
+        closeFlapAt = nil
+        wake()
+    }
+
+    private func stepFalling(_ dt: Double) {
+        guard !falling.isEmpty || closeFlapAt != nil else { return }
+        let duration = 0.62
+        var landed = 0
+        for i in falling.indices {
+            falling[i].elapsed += dt
+            let f = falling[i]
+            let t = (f.elapsed - f.delay) / duration
+            if t < 0 { continue }
+            let u = Float(min(1, t))
+            let e = u * u * (1.6 - 0.6 * u)  // eases in, like it's being pulled
+            let a = f.start, b = f.control, c = BagRig.mouth
+            let p = (1 - e) * (1 - e) * a + 2 * (1 - e) * e * b + e * e * c
+            f.node.simdPosition = p
+            let s = 1 - 0.7 * e
+            f.node.simdScale = SIMD3(repeating: s)
+            f.node.opacity = CGFloat(min(1, u * 6) * (u > 0.85 ? (1 - u) / 0.15 : 1))
+            if t >= 1 { landed += 1 }
+        }
+        if landed > 0 {
+            var remaining: [Falling] = []
+            for f in falling {
+                if (f.elapsed - f.delay) / duration >= 1 {
+                    f.node.removeFromParentNode()
+                    physics.jiggle(0.35)
+                } else {
+                    remaining.append(f)
+                }
+            }
+            falling = remaining
+            if falling.isEmpty { closeFlapAt = CACurrentMediaTime() + 0.12 }
+        }
+        if let at = closeFlapAt, CACurrentMediaTime() >= at {
+            closeFlapAt = nil
+            physics.flapTarget = dropHovering ? 1 : 0
+            physics.jiggle(1.1)
+            refreshPill(flash: true)
+        }
+    }
+
+    // MARK: - Frame loop
+
+    /// Starts the frame loop if it was paused. It pauses itself once everything is still.
+    private func wake() {
+        if link == nil {
+            let l = sceneView.displayLink(target: self, selector: #selector(tick(_:)))
+            l.add(to: .main, forMode: .common)
+            link = l
+        }
+        if link?.isPaused == true {
+            lastTimestamp = 0
+            link?.isPaused = false
+        }
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        let now = link.timestamp
+        let dt = lastTimestamp == 0 ? 1.0 / 60 : min(1.0 / 20, max(1.0 / 240, now - lastTimestamp))
+        lastTimestamp = now
+
+        let before = physics.origin
+        physics.step(dt)
+        if physics.origin != before {
+            panel.setFrameOrigin(physics.origin)
+            if !physics.dragging { updateBounds() }
+        }
+        stepFalling(dt)
+        apply()
+        if !physics.dragging { refreshPill() }
+
+        let busy = !physics.isSettled || !falling.isEmpty || closeFlapAt != nil
+            || CACurrentMediaTime() < pillHoldUntil
+        if busy {
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        } else if model.idleFloat {
+            // Gentle floating only needs a low frame rate.
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
+            saveOrigin()
+        } else {
+            link.isPaused = true
+            saveOrigin()
+        }
+    }
+
+    private func apply() {
+        let t = physics.time
+        let float = model.idleFloat
+        let bob = float ? Float(sin(t * 1.15)) * 0.018 : 0
+        let sway = float ? sin(t * 0.8 + 1) * 0.014 : 0
+        let drift = float ? sin(t * 0.37) * 0.06 : 0
+
+        rig.pivot.simdPosition = BagRig.pivotBase + SIMD3(0, bob + Float(physics.hop.x) * 0.12, 0)
+        let roll = Float(physics.swing.angle + sway)
+        rig.pivot.simdOrientation = simd_quatf(angle: roll, axis: [0, 0, 1])
+            * simd_quatf(angle: Float(physics.yaw.x + drift), axis: [0, 1, 0])
+
+        let squash = Float(physics.squash.x) * 0.06
+        let grow = 1 + Float(physics.hover.x) * 0.03
+        rig.bag.simdScale = SIMD3(grow * (1 + squash * 0.5), grow * (1 - squash), grow * (1 + squash * 0.5))
+
+        rig.pose(open: Float(min(1, max(0, physics.flap.x))),
+                 lockAngle: Float(physics.lock.angle),
+                 clocheAngle: Float(physics.cloche.angle),
+                 roll: roll)
+    }
+
+    private func saveOrigin() {
+        let value = NSStringFromPoint(physics.origin)
+        if UserDefaults.standard.string(forKey: Self.originKey) != value {
+            UserDefaults.standard.set(value, forKey: Self.originKey)
+        }
+    }
+}
