@@ -14,6 +14,8 @@ enum Mesh {
         var n: Float = 5
         /// Pulls the middle of each side inward, like a Birkin's gussets folding in.
         var pinch: Float = 0
+        /// Front and back panels bow outwards by this much in the middle.
+        var bulge: Float = 0
 
         /// Point on this section's outline at unit direction `dir` (before pinching).
         func point(_ t: Float) -> SIMD2<Float> {
@@ -22,6 +24,12 @@ enum Mesh {
         }
 
         func pinched(_ p: SIMD2<Float>) -> SIMD2<Float> {
+            var p = p
+            if bulge > 0 {
+                let across = min(1, abs(p.x) / (w / 2))
+                let facing = min(1, abs(p.y) / (d / 2))
+                p.y += (p.y < 0 ? -1 : 1) * bulge * (1 - pow(across, 4)) * smoothstep(0.5, 0.9, facing)
+            }
             guard pinch > 0 else { return p }
             let zf = min(1, abs(p.y) / (d / 2))
             let fold = pow(max(0, 1 - zf * zf), 1.5)

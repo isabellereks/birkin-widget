@@ -179,12 +179,12 @@ final class BagRig {
     /// - roll: current swing of the bag, so dangling pieces hang straight down.
     func pose(open a: Float, dropAngle: Float, lockAngle: Float, clocheAngle: Float, roll: Float,
               frontHandleTilt: Float = 0, backHandleTilt: Float = 0) {
-        let twist = smoothstep(0.0, 0.1, a)
-        let peel = smoothstep(0.12, 0.3, a)
+        let twist = smoothstep(0.0, 0.12, a)
         let lift = smoothstep(0.2, 0.6, a)
         let mouth = smoothstep(0.35, 0.95, a)
 
-        // 1. The touret bar turns from horizontal (locked) to upright.
+        // 1. The touret's bar turns from upright (locked) to flat, in line with
+        //    the slots in the sangle tips.
         twistBar.simdEulerAngles = [0, 0, .pi / 2 * (1 - twist)]
 
         // 2. Each sangle lifts off the touret, and once the flap is out from
@@ -196,11 +196,15 @@ final class BagRig {
         let panelTilt = Self.dropTilt * (1 - 0.35 * mouth)
         sangleFrame.simdPosition = sangleRest + SIMD3(0, 0, 0.03 * mouth - 0.022 * settle * (1 - mouth))
         sangleFrame.simdEulerAngles = [panelTilt, 0, 0]
+        // 2. Each sangle tip lifts straight off the bar, swings aside, and
+        //    comes to rest flat beside the touret.
+        let tipLift = smoothstep(0.1, 0.24, a)
+        let aside = smoothstep(0.18, 0.4, a)
+        let down = smoothstep(0.34, 0.6, a)
         for s in sangles {
-            let slide = smoothstep(0.06, 0.22, a)
-            for hole in slotHoles { hole.isHidden = slide < 0.6 }
-            s.node.simdPosition = s.base + SIMD3(s.side * 0.048 * slide, 0, 0)
-            s.node.simdEulerAngles = [0, s.side * 0.22 * peel * (1 - settle), 0]
+            let up = tipLift * (1 - down)
+            s.node.simdPosition = s.base + SIMD3(s.side * 0.062 * aside, 0, 0.03 * up)
+            s.node.simdEulerAngles = [0, s.side * 0.26 * up, 0]
         }
 
         // While the flap is moving it doesn't write depth, so the handles
@@ -339,11 +343,11 @@ final class BagRig {
         .init(y: 0.000, w: 0.975, d: 0.505, n: 10),
         .init(y: 0.007, w: 0.996, d: 0.528, n: 13),
         .init(y: 0.020, w: 1.000, d: 0.533, n: 14),
-        .init(y: 0.120, w: 1.000, d: 0.525, n: 14),
-        .init(y: 0.280, w: 0.995, d: 0.48, n: 14, pinch: 0.01),
-        .init(y: 0.420, w: 0.975, d: 0.415, n: 14, pinch: 0.035),
-        .init(y: 0.530, w: 0.962, d: 0.345, n: 14, pinch: 0.065),
-        .init(y: 0.620, w: 0.952, d: 0.275, n: 14, pinch: 0.095),
+        .init(y: 0.120, w: 1.000, d: 0.525, n: 14, bulge: 0.006),
+        .init(y: 0.280, w: 0.995, d: 0.48, n: 14, pinch: 0.01, bulge: 0.012),
+        .init(y: 0.420, w: 0.975, d: 0.415, n: 14, pinch: 0.035, bulge: 0.012),
+        .init(y: 0.530, w: 0.962, d: 0.345, n: 14, pinch: 0.065, bulge: 0.009),
+        .init(y: 0.620, w: 0.952, d: 0.275, n: 14, pinch: 0.095, bulge: 0.005),
         .init(y: 0.680, w: 0.944, d: 0.215, n: 14, pinch: 0.115),
         .init(y: 0.733, w: 0.936, d: 0.15, n: 14, pinch: 0.135),
     ]
@@ -352,7 +356,7 @@ final class BagRig {
     private static let openSections: [Mesh.Section] = closedSections.map { s in
         guard s.y >= 0.42 else { return s }
         let t = (s.y - 0.42) / (0.733 - 0.42)
-        return Mesh.Section(y: s.y, w: s.w + 0.004 * t, d: s.d + 0.11 * t, n: s.n, pinch: s.pinch * 0.45)
+        return Mesh.Section(y: s.y, w: s.w + 0.004 * t, d: s.d + 0.11 * t, n: s.n, pinch: s.pinch * 0.45, bulge: s.bulge)
     }
 
     private func buildBody() {
@@ -584,8 +588,8 @@ final class BagRig {
             // Pivot at the side of the flap, where the sangle wraps round.
             let sangle = SCNNode()
             let base = SIMD3<Float>(side * 0.48, -0.015, 0.0145)
-            let front = box(0.45, 0.05, 0.006, chamfer: 0.003, material: trim)
-            front.simdPosition = [side * -0.225, 0, 0]
+            let front = box(0.46, 0.05, 0.006, chamfer: 0.003, material: trim)
+            front.simdPosition = [side * -0.23, 0, 0]
             sangle.addChildNode(front)
             let wrap = box(0.006, 0.05, 0.07, chamfer: 0.003, material: trim)
             wrap.simdPosition = [side * 0.004, 0, -0.031]
@@ -598,11 +602,12 @@ final class BagRig {
                 sangle.addChildNode(SCNNode(geometry: row))
             }
             // Gold plate on the sangle's tip, with the slot that fits over the touret.
-            let plate = box(0.052, 0.042, 0.008, chamfer: 0.0035, material: metal)
-            plate.simdPosition = [side * -0.453, 0, 0.008]
+            let plateZ: Float = side > 0 ? 0.012 : 0.007
+            let plate = box(0.056, 0.044, 0.0045, chamfer: 0.002, material: metal)
+            plate.simdPosition = [side * -0.48, 0, plateZ]
             sangle.addChildNode(plate)
-            let hole = box(0.022, 0.008, 0.002, chamfer: 0.001, material: slot)
-            hole.simdPosition = [side * -0.453, 0, 0.0128]
+            let hole = box(0.03, 0.009, 0.001, chamfer: 0.0004, material: slot)
+            hole.simdPosition = [side * -0.48, 0, plateZ + 0.0025]
             sangle.addChildNode(hole)
             slotHoles.append(hole)
             // Slim gold bar further out along the strap.
@@ -627,20 +632,20 @@ final class BagRig {
         post.simdPosition = [0, 0, -0.004]
         touret.addChildNode(post)
         // Square plate with a round turn knob.
-        let plate = box(0.05, 0.05, 0.008, chamfer: 0.004, material: metal)
-        plate.simdPosition = [0, 0, 0.016]
+        let plate = box(0.046, 0.05, 0.006, chamfer: 0.003, material: metal)
+        plate.simdPosition = [0, 0, 0.014]
         touret.addChildNode(plate)
-        twistBar.simdPosition = [0, 0, 0.032]
+        twistBar.simdPosition = [0, 0, 0.026]
         touret.addChildNode(twistBar)
-        let knob = SCNCylinder(radius: 0.014, height: 0.016)
-        knob.radialSegmentCount = 28
-        knob.materials = [metal]
-        let knobNode = SCNNode(geometry: knob)
-        knobNode.simdEulerAngles = [.pi / 2, 0, 0]
-        twistBar.addChildNode(knobNode)
-        let ridge = box(0.022, 0.0045, 0.004, chamfer: 0.0015, material: metal)
-        ridge.simdPosition = [0, 0, 0.007]
-        twistBar.addChildNode(ridge)
+        let boss = SCNCylinder(radius: 0.008, height: 0.012)
+        boss.radialSegmentCount = 24
+        boss.materials = [metal]
+        let bossNode = SCNNode(geometry: boss)
+        bossNode.simdEulerAngles = [.pi / 2, 0, 0]
+        twistBar.addChildNode(bossNode)
+        let bar = box(0.028, 0.009, 0.01, chamfer: 0.0045, material: metal)
+        bar.simdPosition = [0, 0, 0.009]
+        twistBar.addChildNode(bar)
 
         // Cadenas: a small padlock with a tall shackle, hanging on a leather
         // loop from the front handle beside the clochette.
