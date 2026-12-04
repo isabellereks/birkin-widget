@@ -34,7 +34,7 @@ final class BagRig {
     /// Where the pivot sits in the scene.
     static let pivotBase = SIMD3<Float>(0, 0.5, 0)
     /// The front of the flap tilts back to follow the front panel.
-    nonisolated static let dropTilt: Float = -0.32
+    nonisolated static let dropTilt: Float = -0.45
     /// Where a falling file disappears, in bag space.
     static let mouth = SIMD3<Float>(0, 0.5, 0)
 
@@ -69,9 +69,9 @@ final class BagRig {
     private var cords: [SCNNode] = []
 
     // Rest positions that move as the bag opens.
-    private let hingeRest = SIMD3<Float>(0, 0.744, -0.16)
-    private let touretRest = SIMD3<Float>(0, 0.611, 0.189)
-    private let clocheRest = SIMD3<Float>(0.17, 0.9, 0.118)
+    private let hingeRest = SIMD3<Float>(0, 0.744, -0.09)
+    private let touretRest = SIMD3<Float>(0, 0.618, 0.149)
+    private let clocheRest = SIMD3<Float>(0.17, 0.9, 0.09)
     private let clocheRestTilt: Float = -0.39
 
     init() {
@@ -95,7 +95,14 @@ final class BagRig {
         let normal = Textures.normalMap(for: texture)
         for (material, tiling) in [(leather, texture.tiling), (trim, texture.tiling * 0.3)] {
             material.diffuse.contents = color.color
-            material.roughness.contents = NSNumber(value: Double(texture.roughness))
+            material.roughness.contents = Textures.roughnessMap(for: texture)
+            material.roughness.contentsTransform = SCNMatrix4MakeScale(tiling, tiling, 1)
+            material.roughness.wrapS = .repeat
+            material.roughness.wrapT = .repeat
+            material.multiply.contents = Textures.mottle()
+            material.multiply.contentsTransform = SCNMatrix4MakeScale(tiling * 0.12, tiling * 0.12, 1)
+            material.multiply.wrapS = .repeat
+            material.multiply.wrapT = .repeat
             material.clearCoat.contents = NSNumber(value: Double(texture.clearCoat))
             material.clearCoatRoughness.contents = NSNumber(value: 0.12)
             material.normal.contents = normal
@@ -146,22 +153,22 @@ final class BagRig {
         }
 
         // 3. The flap rolls back; its front hangs and swings from the crease.
-        flapHinge.simdPosition = hingeRest + SIMD3(0, 0, -0.05 * mouth)
+        flapHinge.simdPosition = hingeRest + SIMD3(0, 0, -0.12 * mouth)
         flapHinge.simdEulerAngles = [Self.lidAngle(open: a), 0, 0]
         dropHinge.simdEulerAngles = [dropAngle, 0, 0]
 
         // 4. The gussets unfold and the panels part, taking the handles with them.
         for mesh in blended { mesh.set(mouth) }
-        frontHandle.simdPosition = [0, 0, 0.1 * mouth]
-        backHandle.simdPosition = [0, 0, -0.1 * mouth]
-        touret.simdPosition = touretRest + SIMD3(0, 0, 0.045 * mouth)
+        frontHandle.simdPosition = [0, 0, 0.15 * mouth]
+        backHandle.simdPosition = [0, 0, -0.15 * mouth]
+        touret.simdPosition = touretRest + SIMD3(0, 0, 0.065 * mouth)
 
         // Padlock hangs straight down from the touret.
         lockPivot.simdOrientation = simd_quatf(angle: -Self.dropTilt, axis: [1, 0, 0])
             * simd_quatf(angle: lockAngle - roll, axis: [0, 0, 1])
 
         // The clochette rests on the flap; once the flap lifts it hangs free.
-        clochePivot.simdPosition = clocheRest + SIMD3(0, 0, 0.1 * mouth)
+        clochePivot.simdPosition = clocheRest + SIMD3(0, 0, 0.15 * mouth)
         clochePivot.simdOrientation = simd_quatf(angle: clocheRestTilt * (1 - lift), axis: [1, 0, 0])
             * simd_quatf(angle: clocheAngle - roll, axis: [0, 0, 1])
     }
@@ -177,6 +184,11 @@ final class BagRig {
         cam.fieldOfView = 20
         cam.zNear = 0.1
         cam.zFar = 30
+        // Soft contact shadows in creases, under the flap and around hardware.
+        cam.screenSpaceAmbientOcclusionIntensity = 0.9
+        cam.screenSpaceAmbientOcclusionRadius = 0.06
+        cam.screenSpaceAmbientOcclusionNormalThreshold = 0.3
+        cam.screenSpaceAmbientOcclusionDepthThreshold = 0.05
         camera.camera = cam
         camera.simdPosition = [0, 0.62, 6]
         camera.simdEulerAngles = [-atan(0.67 / 6), 0, 0]
@@ -241,13 +253,13 @@ final class BagRig {
         .init(y: 0.000, w: 0.95, d: 0.47, n: 6),
         .init(y: 0.010, w: 0.99, d: 0.52, n: 8),
         .init(y: 0.030, w: 1.000, d: 0.533, n: 9),
-        .init(y: 0.120, w: 1.000, d: 0.533, n: 9),
-        .init(y: 0.280, w: 0.997, d: 0.51, n: 9),
-        .init(y: 0.420, w: 0.993, d: 0.46, n: 9, pinch: 0.012),
-        .init(y: 0.530, w: 0.989, d: 0.40, n: 9, pinch: 0.03),
-        .init(y: 0.620, w: 0.985, d: 0.335, n: 9, pinch: 0.05),
-        .init(y: 0.680, w: 0.982, d: 0.29, n: 9, pinch: 0.065),
-        .init(y: 0.733, w: 0.98, d: 0.26, n: 9, pinch: 0.08),
+        .init(y: 0.120, w: 1.000, d: 0.525, n: 9),
+        .init(y: 0.280, w: 0.997, d: 0.48, n: 9, pinch: 0.01),
+        .init(y: 0.420, w: 0.993, d: 0.415, n: 9, pinch: 0.035),
+        .init(y: 0.530, w: 0.989, d: 0.345, n: 9, pinch: 0.065),
+        .init(y: 0.620, w: 0.985, d: 0.275, n: 9, pinch: 0.095),
+        .init(y: 0.680, w: 0.982, d: 0.215, n: 9, pinch: 0.115),
+        .init(y: 0.733, w: 0.98, d: 0.15, n: 9, pinch: 0.135),
     ]
 
     /// Open: the gussets unfold and the mouth widens.
@@ -321,7 +333,7 @@ final class BagRig {
                 let a = Float(i) / Float(steps) * .pi
                 let x = 0.2 * spow(cos(a), 0.7)
                 let y = 0.69 + (Self.handleTop - 0.69) * spow(sin(a), 0.75)
-                let z = side * (0.075 + 0.03 * sin(a))
+                let z = side * (0.05 + 0.03 * sin(a))
                 path.append([x, y, z])
             }
             let handle = Mesh.tube(path, radius: 0.024, sides: 16)
@@ -330,14 +342,14 @@ final class BagRig {
 
             for x: Float in [-0.2, 0.2] {
                 let tab = box(0.06, 0.075, 0.01, chamfer: 0.004, material: trim)
-                tab.simdPosition = [x, 0.69, side * 0.098]
+                tab.simdPosition = [x, 0.69, side * 0.073]
                 node.addChildNode(tab)
                 for dy: Float in [-0.018, 0.018] {
                     let stud = SCNSphere(radius: 0.0075)
                     stud.segmentCount = 12
                     stud.materials = [metal]
                     let s = SCNNode(geometry: stud)
-                    s.simdPosition = [x, 0.69 + dy, side * 0.103]
+                    s.simdPosition = [x, 0.69 + dy, side * 0.078]
                     s.simdScale = [1, 1, 0.5]
                     node.addChildNode(s)
                 }
@@ -353,18 +365,18 @@ final class BagRig {
         bag.addChildNode(flapHinge)
 
         // Lid, hinged at the back edge, slightly wider than the body.
-        let lid = box(1.0, 0.022, 0.305, chamfer: 0.011, material: trim)
-        lid.simdPosition = [0, 0, 0.1525]
+        let lid = box(1.0, 0.022, 0.176, chamfer: 0.011, material: trim)
+        lid.simdPosition = [0, 0, 0.088]
         flapHinge.addChildNode(lid)
         let lidStitch = Mesh.stitches(
-            along: [[-0.486, 0.0115, 0.29], [-0.486, 0.0115, 0.014], [0.486, 0.0115, 0.014], [0.486, 0.0115, 0.29]]
-                .map { SIMD3<Float>($0[0], $0[1], $0[2] - 0.1525) },
+            along: [[-0.486, 0.0115, 0.166], [-0.486, 0.0115, 0.012], [0.486, 0.0115, 0.012], [0.486, 0.0115, 0.166]]
+                .map { SIMD3<Float>($0[0], $0[1], $0[2] - 0.088) },
             normals: Array(repeating: [0, 1, 0], count: 4))
         lidStitch.materials = [thread]
         lid.addChildNode(SCNNode(geometry: lidStitch))
 
         // Front drop (~8 cm), hinged along the lid's front edge.
-        dropHinge.simdPosition = [0, 0, 0.305]
+        dropHinge.simdPosition = [0, 0, 0.176]
         flapHinge.addChildNode(dropHinge)
         let drop = box(1.0, 0.25, 0.022, chamfer: 0.011, material: trim)
         drop.simdPosition = [0, -0.125, 0]
@@ -393,6 +405,18 @@ final class BagRig {
                     normals: [[0, 0, 1], [0, 0, 1]], spacing: 0.012)
                 row.materials = [thread]
                 sangle.addChildNode(SCNNode(geometry: row))
+            }
+            let sanglePlate = box(0.05, 0.058, 0.01, chamfer: 0.005, material: metal)
+            sanglePlate.simdPosition = [side * -0.385, 0, 0.009]
+            sangle.addChildNode(sanglePlate)
+            for dy: Float in [-0.017, 0.017] {
+                let stud = SCNSphere(radius: 0.0075)
+                stud.segmentCount = 12
+                stud.materials = [metal]
+                let studNode = SCNNode(geometry: stud)
+                studNode.simdPosition = [side * -0.035, dy, 0.006]
+                studNode.simdScale = [1, 1, 0.55]
+                sangle.addChildNode(studNode)
             }
             sangle.simdPosition = base
             drop.addChildNode(sangle)
@@ -461,6 +485,16 @@ final class BagRig {
             normals: Array(repeating: [0, 0, 1], count: 5), spacing: 0.01, length: 0.007)
         stitch.materials = [thread]
         bellNode.addChildNode(SCNNode(geometry: stitch))
+
+        // The padlock key, poking out of the bottom of the clochette.
+        let shaft = SCNCylinder(radius: 0.0045, height: 0.075)
+        shaft.materials = [metal]
+        let shaftNode = SCNNode(geometry: shaft)
+        shaftNode.simdPosition = [0, -0.36, 0]
+        clochePivot.addChildNode(shaftNode)
+        let bit = box(0.016, 0.022, 0.004, chamfer: 0.0015, material: metal)
+        bit.simdPosition = [0.009, -0.385, 0]
+        clochePivot.addChildNode(bit)
     }
 
     // MARK: - Dust bag

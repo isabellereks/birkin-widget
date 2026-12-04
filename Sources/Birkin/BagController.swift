@@ -96,6 +96,8 @@ final class BagController: NSObject {
     private var ignoringMouse = true
     private var pillHoldUntil: CFTimeInterval = 0
     private var tip: String?
+    /// Opened by a click (rather than just for a drop).
+    private var heldOpen = false
 
     private struct Falling {
         let node: SCNNode
@@ -200,6 +202,10 @@ final class BagController: NSObject {
             .sink { [weak self] wrapped in
                 guard let self else { return }
                 self.physics.dustTarget = wrapped ? 0 : 1
+                if wrapped {
+                    self.heldOpen = false
+                    self.physics.flapTarget = 0
+                }
                 if first {
                     // No animation at launch.
                     self.physics.dust = Spring(x: self.physics.dustTarget)
@@ -404,7 +410,10 @@ final class BagController: NSObject {
             if model.inDustBag {
                 model.inDustBag = false
             } else {
-                physics.tap()
+                // Click opens the bag with the full sequence; click again closes it.
+                heldOpen.toggle()
+                physics.flapTarget = heldOpen ? 1 : 0
+                physics.jiggle(0.4)
             }
         } else {
             physics.release()
@@ -426,8 +435,15 @@ final class BagController: NSObject {
             model.scale = BagScale.clamp(model.scale * (1 + Double(dy)))
             return
         }
-        let dx = event.hasPreciseScrollingDeltas ? event.scrollingDeltaX * 0.012 : event.scrollingDeltaX * 0.15
-        physics.spin(Double(dx))
+        // Sideways turns the bag, up/down tilts it. It stays where you leave it.
+        let precise = event.hasPreciseScrollingDeltas
+        let dx = precise ? event.scrollingDeltaX * 0.012 : event.scrollingDeltaX * 0.15
+        let dy = precise ? event.scrollingDeltaY * 0.006 : event.scrollingDeltaY * 0.06
+        if abs(dx) >= abs(dy) {
+            physics.spin(Double(dx))
+        } else {
+            physics.tilt(Double(dy))
+        }
         wake()
     }
 
@@ -469,7 +485,7 @@ final class BagController: NSObject {
         guard on != dropHovering else { return }
         dropHovering = on
         physics.hovering = on || pointerOverBag
-        if falling.isEmpty { physics.flapTarget = on ? 1 : 0 }
+        if falling.isEmpty { physics.flapTarget = on || heldOpen ? 1 : 0 }
         if on { physics.lock.velocity += 4 }
         refreshPill()
         wake()
@@ -483,7 +499,7 @@ final class BagController: NSObject {
         dropHovering = false
         let added = model.add(urls, copy: copy)
         guard !added.isEmpty else {
-            physics.flapTarget = 0
+            physics.flapTarget = heldOpen ? 1 : 0
             refreshPill()
             wake()
             return false
@@ -554,7 +570,7 @@ final class BagController: NSObject {
         }
         if let at = closeFlapAt, CACurrentMediaTime() >= at {
             closeFlapAt = nil
-            physics.flapTarget = dropHovering ? 1 : 0
+            physics.flapTarget = dropHovering || heldOpen ? 1 : 0
             physics.jiggle(1.1)
             refreshPill(flash: true)
         }
@@ -614,6 +630,7 @@ final class BagController: NSObject {
         rig.pivot.simdPosition = BagRig.pivotBase + SIMD3(0, bob + Float(physics.hop.x) * 0.12, 0)
         let roll = Float(physics.swing.angle + sway)
         rig.pivot.simdOrientation = simd_quatf(angle: roll, axis: [0, 0, 1])
+            * simd_quatf(angle: Float(physics.pitch.x), axis: [1, 0, 0])
             * simd_quatf(angle: Float(physics.yaw.x + drift), axis: [0, 1, 0])
 
         let squash = Float(physics.squash.x) * 0.06

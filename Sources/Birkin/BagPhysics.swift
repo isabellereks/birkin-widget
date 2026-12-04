@@ -56,6 +56,11 @@ struct BagPhysics {
     // Bag motion.
     var swing = Pendulum()
     var yaw = Spring(x: BagPhysics.restYaw)
+    /// Where the bag settles when turned; follows wherever you leave it.
+    var yawHome = BagPhysics.restYaw
+    var pitch = Spring(x: 0)
+    var pitchHome = 0.0
+    private var lastTurn = -10.0
     var lock = Pendulum()
     var cloche = Pendulum()
     var squash = Spring()
@@ -72,7 +77,8 @@ struct BagPhysics {
     var hovering = false
     var time = 0.0
 
-    static let restYaw = 0.26
+    /// Three-quarter view, so the A-frame side shows.
+    static let restYaw = 0.42
 
     var dropTarget: Double { Double(BagRig.dropTarget(open: Float(min(1, max(0, flap.x))))) }
 
@@ -81,7 +87,8 @@ struct BagPhysics {
     var isSettled: Bool {
         !dragging && !isMoving
             && swing.isResting && lock.isResting && cloche.isResting
-            && abs(remainder(yaw.x - Self.restYaw, 2 * .pi)) < 1e-3 && abs(yaw.v) < 4e-3
+            && abs(remainder(yaw.x - yawHome, 2 * .pi)) < 1e-3 && abs(yaw.v) < 4e-3
+            && pitch.isResting(at: pitchHome)
             && squash.isResting(at: 0) && hop.isResting(at: 0)
             && flap.isResting(at: flapTarget) && hover.isResting(at: hovering ? 1 : 0)
             && drop.isResting(at: dropTarget) && dust.isResting(at: dustTarget)
@@ -155,9 +162,18 @@ struct BagPhysics {
 
             // Turn into the direction of travel a little while dragged.
             let lean = dragging ? max(-0.35, min(0.35, -filteredVelocity.dx * 0.00012)) : 0
-            let offset = remainder(yaw.x - (Self.restYaw + lean), 2 * .pi)
-            yaw.v += (-16 * offset - 3.2 * yaw.v) * h
+            // While being turned, the bag spins freely; once let go it holds
+            // wherever it ended up.
+            let turning = time - lastTurn < 0.35 || abs(yaw.v) > 0.8
+            if turning {
+                yaw.v -= yaw.v * 2.2 * h
+                yawHome = yaw.x
+            } else {
+                let offset = remainder(yaw.x - (yawHome + lean), 2 * .pi)
+                yaw.v += (-16 * offset - 3.2 * yaw.v) * h
+            }
             yaw.x += yaw.v * h
+            pitch.step(to: pitchHome, k: 60, c: 11, dt: h)
 
             squash.step(to: 0, k: 340, c: 10, dt: h)
             hop.step(to: 0, k: 220, c: 9, dt: h)
@@ -190,7 +206,12 @@ struct BagPhysics {
         jiggle(0.8)
     }
 
+    mutating func tilt(_ amount: Double) {
+        pitchHome = min(0.6, max(-0.35, pitchHome + amount))
+    }
+
     mutating func spin(_ amount: Double) {
+        lastTurn = time
         yaw.v += amount
     }
 }

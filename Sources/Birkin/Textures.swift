@@ -6,6 +6,9 @@ import simd
 @MainActor
 enum Textures {
     private static var normalCache: [LeatherTexture: CGImage] = [:]
+    private static var heightCache: [LeatherTexture: [Float]] = [:]
+    private static var roughnessCache: [LeatherTexture: CGImage] = [:]
+    private static var mottleCache: CGImage?
 
     static func normalMap(for texture: LeatherTexture) -> CGImage {
         if let cached = normalCache[texture] { return cached }
@@ -57,6 +60,46 @@ enum Textures {
         }
         let image = normalImage(from: height, size: size, strength: strength)
         normalCache[texture] = image
+        heightCache[texture] = height
+        return image
+    }
+
+    /// Per-pixel roughness from the grain: the raised tops of the pebbles are
+    /// polished by handling and catch the light, the creases stay matte.
+    static func roughnessMap(for texture: LeatherTexture) -> CGImage {
+        if let cached = roughnessCache[texture] { return cached }
+        _ = normalMap(for: texture)
+        let h = heightCache[texture] ?? []
+        let lo = h.min() ?? 0, hi = h.max() ?? 1
+        let base = Float(texture.roughness)
+        let spread: Float = texture == .box ? 0.06 : 0.22
+        var px = [UInt8](repeating: 255, count: h.count * 4)
+        for i in h.indices {
+            let t = (h[i] - lo) / max(1e-5, hi - lo)
+            let r = min(1, max(0.05, base + (0.5 - t) * spread))
+            let v = UInt8(r * 255)
+            px[i * 4] = v; px[i * 4 + 1] = v; px[i * 4 + 2] = v
+        }
+        let image = makeImage(px, width: 256, height: 256, space: CGColorSpaceCreateDeviceRGB())
+        roughnessCache[texture] = image
+        return image
+    }
+
+    /// Faint, large-scale variation in the leather's colour, as on real hides.
+    static func mottle() -> CGImage {
+        if let mottleCache { return mottleCache }
+        let size = 256
+        let a = valueNoise(size: size, cells: 4, seed: 91)
+        let b = valueNoise(size: size, cells: 11, seed: 92)
+        let c = valueNoise(size: size, cells: 29, seed: 93)
+        var px = [UInt8](repeating: 255, count: size * size * 4)
+        for i in 0..<(size * size) {
+            let n = a[i] * 0.55 + b[i] * 0.3 + c[i] * 0.15
+            let v = UInt8(min(255, (0.9 + 0.1 * n) * 255))
+            px[i * 4] = v; px[i * 4 + 1] = v; px[i * 4 + 2] = v
+        }
+        let image = makeImage(px, width: size, height: size, space: CGColorSpaceCreateDeviceRGB())
+        mottleCache = image
         return image
     }
 
