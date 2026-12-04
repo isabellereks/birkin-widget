@@ -30,7 +30,7 @@ final class BagRig {
     static let iconMask = 1 << 2
 
     /// Distance from the bottom of the bag to the top of the handles.
-    static let handleTop: Float = 1.16
+    static let handleTop: Float = 1.26
     /// Where the pivot sits in the scene.
     static let pivotBase = SIMD3<Float>(0, 0.5, 0)
     /// The front of the flap tilts back to follow the front panel.
@@ -435,8 +435,9 @@ final class BagRig {
             for i in 0...steps {
                 let a = Float(i) / Float(steps) * .pi
                 // Tall, slim arch with almost straight legs.
-                let x = 0.167 * spow(cos(a), 0.55)
-                let y = 0.69 + (Self.handleTop - 0.69) * spow(sin(a), 0.55)
+                // Tall, rounded arch.
+                let x = 0.167 * spow(cos(a), 0.85)
+                let y = 0.69 + (Self.handleTop - 0.69) * spow(sin(a), 0.62)
                 let z = side > 0
                     ? 0.05 + 0.062 * smoothstep(0.69, 0.715, y) + 0.008 * sin(a)
                     : -(0.05 + 0.03 * sin(a))
