@@ -95,6 +95,7 @@ final class BagController: NSObject {
     private var pointerOverBag = false
     private var ignoringMouse = true
     private var pillHoldUntil: CFTimeInterval = 0
+    private var tip: String?
 
     private struct Falling {
         let node: SCNNode
@@ -191,6 +192,35 @@ final class BagController: NSObject {
 
         model.$idleFloat
             .sink { [weak self] _ in self?.wake() }
+            .store(in: &cancellables)
+
+        var first = true
+        model.$inDustBag
+            .removeDuplicates()
+            .sink { [weak self] wrapped in
+                guard let self else { return }
+                self.physics.dustTarget = wrapped ? 0 : 1
+                if first {
+                    // No animation at launch.
+                    self.physics.dust = Spring(x: self.physics.dustTarget)
+                    first = false
+                } else if !wrapped {
+                    self.physics.jiggle(1.2)
+                    self.physics.hop.v += 1.5
+                }
+                DispatchQueue.main.async { self.refreshPill(flash: true) }
+                self.wake()
+            }
+            .store(in: &cancellables)
+
+        model.$menuBarIconHidden
+            .removeDuplicates()
+            .filter { $0 }
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.tip = "Menu bar is full · right-click the bag"
+                DispatchQueue.main.async { self.refreshPill(flash: true) }
+            }
             .store(in: &cancellables)
 
         model.$items
@@ -326,8 +356,16 @@ final class BagController: NSObject {
 
     private func refreshPill(flash: Bool = false) {
         if flash { pillHoldUntil = CACurrentMediaTime() + 1.6 }
-        pill.text = dropHovering ? "Toss it in" : model.countLabel
-        let show = pointerOverBag || dropHovering || physics.dragging || CACurrentMediaTime() < pillHoldUntil
+        let holding = CACurrentMediaTime() < pillHoldUntil
+        if model.inDustBag {
+            pill.text = "Open me"
+        } else if let tip, holding {
+            pill.text = tip
+        } else {
+            if !holding { tip = nil }
+            pill.text = dropHovering ? "Toss it in" : model.countLabel
+        }
+        let show = model.inDustBag || pointerOverBag || dropHovering || physics.dragging || holding
         if pill.visible != show { pill.visible = show }
         if flash { wake() }
     }
@@ -363,7 +401,11 @@ final class BagController: NSObject {
         guard physics.dragging else { return }
         if !draggedFar && CACurrentMediaTime() - mouseDownTime < 0.35 {
             physics.dragging = false
-            physics.tap()
+            if model.inDustBag {
+                model.inDustBag = false
+            } else {
+                physics.tap()
+            }
         } else {
             physics.release()
         }
@@ -411,7 +453,7 @@ final class BagController: NSObject {
 
     func dropUpdated(_ info: NSDraggingInfo) -> NSDragOperation {
         let point = sceneView.convert(info.draggingLocation, from: nil)
-        guard isOverBag(point), !fileURLs(info).isEmpty else {
+        guard !model.inDustBag, isOverBag(point), !fileURLs(info).isEmpty else {
             setDropHovering(false)
             return []
         }
@@ -578,7 +620,9 @@ final class BagController: NSObject {
         let grow = 1 + Float(physics.hover.x) * 0.03
         rig.bag.simdScale = SIMD3(grow * (1 + squash * 0.5), grow * (1 - squash), grow * (1 + squash * 0.5))
 
+        rig.setDust(Float(physics.dust.x), cordAngle: Float(physics.cloche.angle), roll: roll)
         rig.pose(open: Float(min(1, max(0, physics.flap.x))),
+                 dropAngle: Float(physics.drop.x),
                  lockAngle: Float(physics.lock.angle),
                  clocheAngle: Float(physics.cloche.angle),
                  roll: roll)

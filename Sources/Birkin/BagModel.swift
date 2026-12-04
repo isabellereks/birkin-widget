@@ -12,6 +12,10 @@ final class BagModel: ObservableObject {
     }
     @Published var idleFloat: Bool { didSet { defaults.set(idleFloat, forKey: Keys.idleFloat) } }
     @Published var alwaysOnTop: Bool { didSet { defaults.set(alwaysOnTop, forKey: Keys.onTop) } }
+    /// Arrives in its dust bag on first launch.
+    @Published var inDustBag: Bool { didSet { defaults.set(inDustBag, forKey: Keys.dustBag) } }
+    /// True when the menu bar is too full and macOS hid our icon behind the notch.
+    @Published var menuBarIconHidden = false
     @Published private(set) var items: [BagItem] = []
 
     let store = BagStore()
@@ -26,6 +30,7 @@ final class BagModel: ObservableObject {
         static let scale = "scale"
         static let idleFloat = "idleFloat"
         static let onTop = "alwaysOnTop"
+        static let dustBag = "inDustBag"
     }
 
     init() {
@@ -35,6 +40,7 @@ final class BagModel: ObservableObject {
         scale = BagScale.clamp(defaults.object(forKey: Keys.scale) as? Double ?? BagScale.default)
         idleFloat = defaults.object(forKey: Keys.idleFloat) as? Bool ?? true
         alwaysOnTop = defaults.object(forKey: Keys.onTop) as? Bool ?? false
+        inDustBag = defaults.object(forKey: Keys.dustBag) as? Bool ?? true
         items = store.items
     }
 

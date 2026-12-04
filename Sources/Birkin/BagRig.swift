@@ -1,7 +1,7 @@
 import SceneKit
 import simd
 
-@inline(__always) func smoothstep(_ a: Float, _ b: Float, _ x: Float) -> Float {
+@inline(__always) nonisolated func smoothstep(_ a: Float, _ b: Float, _ x: Float) -> Float {
     let t = min(1, max(0, (x - a) / (b - a)))
     return t * t * (3 - 2 * t)
 }
@@ -34,7 +34,7 @@ final class BagRig {
     /// Where the pivot sits in the scene.
     static let pivotBase = SIMD3<Float>(0, 0.5, 0)
     /// The front of the flap tilts back to follow the front panel.
-    static let dropTilt: Float = -0.32
+    nonisolated static let dropTilt: Float = -0.32
     /// Where a falling file disappears, in bag space.
     static let mouth = SIMD3<Float>(0, 0.5, 0)
 
@@ -61,6 +61,12 @@ final class BagRig {
     private let metal = SCNMaterial()
     private let edge = SCNMaterial()
     private let thread = SCNMaterial()
+    private let cotton = SCNMaterial()
+
+    // Dust bag.
+    private let dustBag = SCNNode()
+    private var dustCloth: BlendedMesh?
+    private var cords: [SCNNode] = []
 
     // Rest positions that move as the bag opens.
     private let hingeRest = SIMD3<Float>(0, 0.744, -0.16)
@@ -76,9 +82,11 @@ final class BagRig {
         buildFlap()
         buildHardware()
         buildClochette()
+        buildDustBag()
         bag.enumerateHierarchy { node, _ in node.categoryBitMask = Self.hitMask }
         bag.addChildNode(icons)
-        pose(open: 0, lockAngle: 0, clocheAngle: 0, roll: 0)
+        pose(open: 0, dropAngle: Self.dropTilt, lockAngle: 0, clocheAngle: 0, roll: 0)
+        setDust(1)
     }
 
     // MARK: - Appearance
@@ -106,27 +114,43 @@ final class BagRig {
     /// - open: 0 closed … 1 fully open.
     /// - lockAngle / clocheAngle: world angles of the dangling pieces.
     /// - roll: current swing of the bag, so dangling pieces hang straight down.
-    func pose(open a: Float, lockAngle: Float, clocheAngle: Float, roll: Float) {
-        let twist = smoothstep(0.0, 0.14, a)
-        let slip = smoothstep(0.08, 0.3, a)
-        let lift = smoothstep(0.22, 0.85, a)
-        let fold = smoothstep(0.45, 1.0, a)
-        let mouth = smoothstep(0.5, 1.0, a)
+    /// How far the lid has rolled back (radians) at a given opening progress.
+    /// One eased motion, coming to rest just past upright against the back handle.
+    nonisolated static func lidAngle(open a: Float) -> Float {
+        -1.95 * smoothstep(0.2, 1.0, a)
+    }
 
-        // Touret bar turns from horizontal (locked) to vertical.
+    /// Where the front of the flap wants to hang: straight down under gravity,
+    /// apart from its slight outward flare when the bag is closed.
+    /// The physics springs towards this so the leather swings and settles.
+    nonisolated static func dropTarget(open a: Float) -> Float {
+        -lidAngle(open: a) + dropTilt * (1 - smoothstep(0.2, 0.5, a))
+    }
+
+    /// - open: 0 closed … 1 fully open.
+    /// - dropAngle: current angle of the front of the flap (sprung, see `dropTarget`).
+    /// - lockAngle / clocheAngle: world angles of the dangling pieces.
+    /// - roll: current swing of the bag, so dangling pieces hang straight down.
+    func pose(open a: Float, dropAngle: Float, lockAngle: Float, clocheAngle: Float, roll: Float) {
+        let twist = smoothstep(0.0, 0.15, a)
+        let peel = smoothstep(0.06, 0.3, a)
+        let lift = smoothstep(0.2, 0.6, a)
+        let mouth = smoothstep(0.35, 0.95, a)
+
+        // 1. The touret bar turns from horizontal (locked) to upright.
         twistBar.simdEulerAngles = [0, 0, .pi / 2 * (1 - twist)]
 
-        // Sangles slip outwards and lift off the touret.
+        // 2. Each sangle peels off the touret, hinging where it wraps round the side.
         for s in sangles {
-            s.node.simdPosition = s.base + SIMD3(s.side * 0.07 * slip, 0, 0.018 * slip * (1 - lift))
+            s.node.simdEulerAngles = [0, s.side * 0.42 * peel, 0]
         }
 
-        // Flap folds back over the back handle; the front drop bends at its edge.
+        // 3. The flap rolls back; its front hangs and swings from the crease.
         flapHinge.simdPosition = hingeRest + SIMD3(0, 0, -0.05 * mouth)
-        flapHinge.simdEulerAngles = [-1.85 * lift, 0, 0]
-        dropHinge.simdEulerAngles = [Self.dropTilt + 2.47 * fold, 0, 0]
+        flapHinge.simdEulerAngles = [Self.lidAngle(open: a), 0, 0]
+        dropHinge.simdEulerAngles = [dropAngle, 0, 0]
 
-        // Gussets unfold, the panels move apart and take the handles with them.
+        // 4. The gussets unfold and the panels part, taking the handles with them.
         for mesh in blended { mesh.set(mouth) }
         frontHandle.simdPosition = [0, 0, 0.1 * mouth]
         backHandle.simdPosition = [0, 0, -0.1 * mouth]
@@ -136,7 +160,7 @@ final class BagRig {
         lockPivot.simdOrientation = simd_quatf(angle: -Self.dropTilt, axis: [1, 0, 0])
             * simd_quatf(angle: lockAngle - roll, axis: [0, 0, 1])
 
-        // The clochette rests on the flap; once the flap is up it hangs free.
+        // The clochette rests on the flap; once the flap lifts it hangs free.
         clochePivot.simdPosition = clocheRest + SIMD3(0, 0, 0.1 * mouth)
         clochePivot.simdOrientation = simd_quatf(angle: clocheRestTilt * (1 - lift), axis: [1, 0, 0])
             * simd_quatf(angle: clocheAngle - roll, axis: [0, 0, 1])
@@ -354,17 +378,18 @@ final class BagRig {
 
         // Sangles: wrap round the sides of the flap and run to the touret.
         for side: Float in [-1, 1] {
+            // Pivot at the side of the flap, where the sangle wraps round.
             let sangle = SCNNode()
-            let base = SIMD3<Float>(0, -0.015, 0)
+            let base = SIMD3<Float>(side * 0.5, -0.015, 0.0155)
             let front = box(0.43, 0.062, 0.009, chamfer: 0.0045, material: trim)
-            front.simdPosition = [side * 0.29, 0, 0.0155]
+            front.simdPosition = [side * -0.21, 0, 0]
             sangle.addChildNode(front)
             let wrap = box(0.009, 0.062, 0.07, chamfer: 0.0045, material: trim)
-            wrap.simdPosition = [side * 0.5045, 0, -0.016]
+            wrap.simdPosition = [side * 0.0045, 0, -0.0315]
             sangle.addChildNode(wrap)
             for dy: Float in [-0.024, 0.024] {
                 let row = Mesh.stitches(
-                    along: [[side * 0.09, dy, 0.0205], [side * 0.495, dy, 0.0205]].map { SIMD3<Float>($0[0], $0[1], $0[2]) },
+                    along: [[side * -0.41, dy, 0.005], [side * -0.005, dy, 0.005]].map { SIMD3<Float>($0[0], $0[1], $0[2]) },
                     normals: [[0, 0, 1], [0, 0, 1]], spacing: 0.012)
                 row.materials = [thread]
                 sangle.addChildNode(SCNNode(geometry: row))
@@ -436,6 +461,81 @@ final class BagRig {
             normals: Array(repeating: [0, 0, 1], count: 5), spacing: 0.01, length: 0.007)
         stitch.materials = [thread]
         bellNode.addChildNode(SCNNode(geometry: stitch))
+    }
+
+    // MARK: - Dust bag
+
+    /// The cream cotton drawstring bag it arrives in. Gathered at the top with
+    /// the handles poking out, two cords with knotted ends hanging at the front.
+    private func buildDustBag() {
+        cotton.lightingModel = .physicallyBased
+        cotton.diffuse.contents = NSColor(srgbRed: 0.93, green: 0.9, blue: 0.84, alpha: 1)
+        cotton.roughness.contents = NSNumber(value: 0.95)
+        cotton.metalness.contents = NSNumber(value: 0)
+        cotton.normal.contents = Textures.cotton()
+        cotton.normal.intensity = 0.5
+        cotton.normal.wrapS = .repeat
+        cotton.normal.wrapT = .repeat
+        cotton.normal.contentsTransform = SCNMatrix4MakeScale(10, 10, 1)
+        cotton.isDoubleSided = true
+
+        // (y, width, depth, fold depth). Cinched at 0.8 around the handle bases,
+        // with a ruffle above the drawstring.
+        let wrapped: [(Float, Float, Float, Float)] = [
+            (-0.04, 1.0, 0.54, 0.006), (-0.005, 1.15, 0.64, 0.01), (0.2, 1.19, 0.67, 0.012),
+            (0.45, 1.18, 0.66, 0.014), (0.62, 1.17, 0.64, 0.016), (0.72, 1.15, 0.6, 0.02),
+            (0.77, 1.08, 0.5, 0.024), (0.80, 0.8, 0.36, 0.026), (0.82, 0.57, 0.26, 0.022),
+            (0.84, 0.53, 0.25, 0.015), (0.87, 0.6, 0.3, 0.022), (0.9, 0.67, 0.34, 0.026),
+        ]
+        // Loosened: the drawstring lets go and the top opens wide.
+        let loose: [(Float, Float, Float, Float)] = wrapped.map { y, w, d, g in
+            let t = smoothstep(0.6, 0.9, y)
+            return (y, w + (1.2 - w) * t, d + (0.7 - d) * t, g * (1 - 0.5 * t))
+        }
+        func mesh(_ rows: [(Float, Float, Float, Float)]) -> RawMesh {
+            Mesh.clothMesh(rows.map { Mesh.Section(y: $0.0, w: $0.1, d: $0.2, n: 4.5) },
+                           gathers: rows.map(\.3), folds: 17, segments: 160)
+        }
+        let cloth = BlendedMesh(mesh(wrapped), mesh(loose), materials: [cotton])
+        dustCloth = cloth
+        dustBag.addChildNode(cloth.node)
+
+        // Drawstring cords with knotted ends.
+        for x: Float in [-0.035, 0.035] {
+            let pivot = SCNNode()
+            pivot.simdPosition = [x, 0.83, 0.125]
+            let cord = SCNCylinder(radius: 0.006, height: 0.2)
+            cord.materials = [cotton]
+            let cordNode = SCNNode(geometry: cord)
+            cordNode.simdPosition = [0, -0.1, 0]
+            pivot.addChildNode(cordNode)
+            let knot = SCNSphere(radius: 0.014)
+            knot.materials = [cotton]
+            let knotNode = SCNNode(geometry: knot)
+            knotNode.simdPosition = [0, -0.205, 0]
+            pivot.addChildNode(knotNode)
+            dustBag.addChildNode(pivot)
+            cords.append(pivot)
+        }
+
+        dustBag.enumerateHierarchy { node, _ in node.categoryBitMask = Self.hitMask }
+        bag.addChildNode(dustBag)
+    }
+
+    /// 0 wrapped … 1 out of the dust bag. The drawstring loosens, then the
+    /// cloth slips down off the bag and drops away.
+    func setDust(_ u: Float, cordAngle: Float = 0, roll: Float = 0) {
+        let loosen = smoothstep(0, 0.35, u)
+        let slide = smoothstep(0.25, 1, u)
+        dustCloth?.set(loosen)
+        dustBag.simdPosition = [0, -1.6 * slide * slide, 0]
+        dustBag.opacity = CGFloat(1 - smoothstep(0.75, 1, u))
+        dustBag.isHidden = u > 0.995
+        for (i, cord) in cords.enumerated() {
+            let spread: Float = i == 0 ? -1 : 1
+            cord.simdPosition = [spread * (0.035 + 0.25 * loosen), 0.83, 0.125 + 0.21 * loosen]
+            cord.simdEulerAngles = [-0.25 * (1 - loosen), 0, cordAngle * (i == 0 ? 1 : 0.8) - roll + spread * 0.1]
+        }
     }
 
     private func box(_ w: CGFloat, _ h: CGFloat, _ l: CGFloat, chamfer: CGFloat, material: SCNMaterial) -> SCNNode {

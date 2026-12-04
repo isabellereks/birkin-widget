@@ -6,13 +6,8 @@ struct BirkinApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {
-        MenuBarExtra {
-            StudioView(model: delegate.model, floating: false)
-                .padding(14)
-        } label: {
-            MenuBarLabel(model: delegate.model)
-        }
-        .menuBarExtraStyle(.window)
+        // Everything lives in the floating bag and the status item.
+        Settings { EmptyView() }
     }
 }
 
@@ -20,6 +15,7 @@ struct BirkinApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = BagModel()
     private var controller: BagController?
+    private var statusItem: StatusItemController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -30,5 +26,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let controller = BagController(model: model)
         controller.show()
         self.controller = controller
+        statusItem = StatusItemController(model: model)
     }
 }

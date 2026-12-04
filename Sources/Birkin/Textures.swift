@@ -60,6 +60,30 @@ enum Textures {
         return image
     }
 
+    private static var cottonCache: CGImage?
+
+    /// Plain-weave cotton for the dust bag.
+    static func cotton() -> CGImage {
+        if let cottonCache { return cottonCache }
+        let size = 256
+        let threads = 64.0
+        let noise = valueNoise(size: size, cells: 32, seed: 77)
+        var h = [Float](repeating: 0, count: size * size)
+        for y in 0..<size {
+            for x in 0..<size {
+                let u = Double(x) / Double(size) * threads * 2 * .pi
+                let v = Double(y) / Double(size) * threads * 2 * .pi
+                // Warp and weft alternate over and under.
+                let over = sin(u / 2) * sin(v / 2) > 0
+                let thread = over ? 0.5 + 0.5 * cos(v) : 0.5 + 0.5 * cos(u)
+                h[y * size + x] = Float(thread * 0.8) + noise[y * size + x] * 0.25
+            }
+        }
+        let image = normalImage(from: h, size: size, strength: 1.4)
+        cottonCache = image
+        return image
+    }
+
     // MARK: - Height fields
 
     /// Worley noise: raised pebbles separated by creases, like Togo grain.

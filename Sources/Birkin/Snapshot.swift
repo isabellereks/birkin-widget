@@ -17,17 +17,20 @@ enum Snapshot {
 
         let looks: [(String, LeatherTexture, Hardware, Double, Float)] = [
             ("rose-sakura", .togo, .gold, 0, 0),
+            ("noir", .togo, .gold, 0, 0.2),
+            ("noir", .togo, .gold, 0, 0.4),
+            ("noir", .togo, .gold, 0, 0.6),
+            ("noir", .togo, .gold, 0, 0.8),
             ("noir", .togo, .gold, 0, 1),
-            ("gold", .epsom, .gold, 0, 0.45),
-            ("rose-shocking", .croc, .palladium, -0.3, 0),
-            ("craie", .ostrich, .gold, 0, 0),
+            ("craie", .togo, .gold, 0, 0),
         ]
         for (id, texture, hardware, swing, flap) in looks {
             let rig = BagRig()
             rig.apply(leather: Leather.with(id: id), texture: texture, hardware: hardware)
             rig.pivot.simdOrientation = simd_quatf(angle: Float(swing), axis: [0, 0, 1])
                 * simd_quatf(angle: Float(BagPhysics.restYaw), axis: [0, 1, 0])
-            rig.pose(open: flap, lockAngle: 0, clocheAngle: 0, roll: Float(swing))
+            rig.pose(open: flap, dropAngle: BagRig.dropTarget(open: flap), lockAngle: 0, clocheAngle: 0, roll: Float(swing))
+            if id == "craie" { rig.setDust(0) }
             let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
             renderer.scene = rig.scene
             renderer.pointOfView = rig.camera

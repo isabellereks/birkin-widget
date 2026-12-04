@@ -64,10 +64,17 @@ struct BagPhysics {
     var hop = Spring()
 
     var flapTarget = 0.0
+    /// Front of the flap, swinging from its crease (radians).
+    var drop = Spring(x: Double(BagRig.dropTilt))
+    /// Dust bag: 0 wrapped, 1 off.
+    var dust = Spring(x: 1)
+    var dustTarget = 1.0
     var hovering = false
     var time = 0.0
 
     static let restYaw = 0.26
+
+    var dropTarget: Double { Double(BagRig.dropTarget(open: Float(min(1, max(0, flap.x))))) }
 
     var isMoving: Bool { abs(velocity.dx) > 4 || abs(velocity.dy) > 4 }
 
@@ -77,6 +84,7 @@ struct BagPhysics {
             && abs(remainder(yaw.x - Self.restYaw, 2 * .pi)) < 1e-3 && abs(yaw.v) < 4e-3
             && squash.isResting(at: 0) && hop.isResting(at: 0)
             && flap.isResting(at: flapTarget) && hover.isResting(at: hovering ? 1 : 0)
+            && drop.isResting(at: dropTarget) && dust.isResting(at: dustTarget)
     }
 
     /// Lets go of a drag, keeping the throw.
@@ -153,7 +161,10 @@ struct BagPhysics {
 
             squash.step(to: 0, k: 340, c: 10, dt: h)
             hop.step(to: 0, k: 220, c: 9, dt: h)
-            flap.step(to: flapTarget, k: 26, c: 10.5, dt: h)
+            flap.step(to: flapTarget, k: 22, c: 9.4, dt: h)
+            // Leather swings from the crease: underdamped, so it sways and settles.
+            drop.step(to: dropTarget, k: 70, c: 5.5, dt: h)
+            dust.step(to: dustTarget, k: 24, c: 9.8, dt: h)
             hover.step(to: hovering ? 1 : 0, k: 210, c: 24, dt: h)
         }
     }

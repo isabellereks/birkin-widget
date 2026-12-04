@@ -9,18 +9,31 @@ struct StudioView: View {
     /// The floating card next to the bag draws its own background;
     /// the menu bar version also shows settings.
     var floating = true
+    @State private var showMore = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
             colors
             textures
-            Picker("", selection: binding(\.hardware)) {
-                ForEach(Hardware.allCases) { Text($0.name).tag($0) }
+            HStack(spacing: 8) {
+                Picker("", selection: binding(\.hardware)) {
+                    ForEach(Hardware.allCases) { Text($0.name).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                if floating {
+                    Button { withAnimation(.snappy(duration: 0.25)) { showMore.toggle() } } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .font(.system(size: 15))
+                            .foregroundStyle(.secondary)
+                            .rotationEffect(.degrees(showMore ? 90 : 0))
+                    }
+                    .buttonStyle(.plain)
+                    .help("More")
+                }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            if !floating { settings }
+            if !floating || showMore { settings }
         }
         .padding(16)
         .frame(width: 264)
@@ -103,6 +116,7 @@ struct StudioView: View {
             }
             .foregroundStyle(.secondary)
             .help("Size — you can also pinch the bag, or ⌥-scroll over it")
+            Toggle("In dust bag", isOn: $model.inDustBag)
             Toggle("Float gently", isOn: $model.idleFloat)
             Toggle("Stay above windows", isOn: $model.alwaysOnTop)
             Toggle("Open at login", isOn: $model.launchAtLogin)

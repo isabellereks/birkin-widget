@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 
 /// A tiny Birkin silhouette for the menu bar. Drawn as a template image so it
 /// matches the other menu bar icons in light and dark mode.
@@ -42,19 +41,4 @@ enum MenuBarIcon {
         image.isTemplate = true
         return image
     }()
-}
-
-/// Menu bar label: the bag, plus how many things are in it.
-struct MenuBarLabel: View {
-    @ObservedObject var model: BagModel
-
-    var body: some View {
-        HStack(spacing: 3) {
-            Image(nsImage: MenuBarIcon.image)
-            if !model.items.isEmpty {
-                Text(model.items.count.formatted())
-                    .monospacedDigit()
-            }
-        }
-    }
 }
