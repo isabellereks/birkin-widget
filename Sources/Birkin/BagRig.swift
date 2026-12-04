@@ -144,8 +144,11 @@ final class BagRig {
     /// behind the handles with its underside showing.
     /// The physics springs towards this so the leather sways and settles.
     nonisolated static func dropTarget(open a: Float) -> Float {
+        // Lifts with the lid as one piece (sticking out, as when you lift a
+        // real flap), then once the lid is past upright it flops over and hangs
+        // down behind it.
         let hang = -lidAngle(open: a) + 0.1
-        return dropTilt + (hang - dropTilt) * smoothstep(0.08, 0.45, a)
+        return dropTilt + (hang - dropTilt) * smoothstep(0.55, 0.95, a)
     }
 
     /// - open: 0 closed … 1 fully open.
@@ -447,22 +450,27 @@ final class BagRig {
         let lidPath = NSBezierPath()
         lidPath.move(to: NSPoint(x: -half, y: 0))
         lidPath.line(to: NSPoint(x: half, y: 0))
-        lidPath.line(to: NSPoint(x: half, y: depth - 0.03))
-        lidPath.line(to: NSPoint(x: half - 0.03, y: depth))
-        for cx in [CGFloat(0.17), -0.17] {
-            lidPath.line(to: NSPoint(x: cx + 0.04, y: depth))
-            lidPath.line(to: NSPoint(x: cx + 0.04, y: depth - 0.05))
-            lidPath.curve(to: NSPoint(x: cx - 0.04, y: depth - 0.05),
-                          controlPoint1: NSPoint(x: cx + 0.04, y: depth - 0.075),
-                          controlPoint2: NSPoint(x: cx - 0.04, y: depth - 0.075))
-            lidPath.line(to: NSPoint(x: cx - 0.04, y: depth))
+        // Right ear, angled up into the front edge.
+        lidPath.line(to: NSPoint(x: half, y: depth - 0.075))
+        lidPath.line(to: NSPoint(x: 0.4, y: depth))
+        // Right notch, centre tab, left notch.
+        for (outer, inner) in [(CGFloat(0.31), CGFloat(0.23)), (-0.23, -0.31)] {
+            lidPath.line(to: NSPoint(x: outer, y: depth))
+            lidPath.line(to: NSPoint(x: outer, y: depth - 0.045))
+            lidPath.curve(to: NSPoint(x: inner, y: depth - 0.045),
+                          controlPoint1: NSPoint(x: outer, y: depth - 0.065),
+                          controlPoint2: NSPoint(x: inner, y: depth - 0.065))
+            lidPath.line(to: NSPoint(x: inner, y: depth))
         }
-        lidPath.line(to: NSPoint(x: -half + 0.03, y: depth))
-        lidPath.line(to: NSPoint(x: -half, y: depth - 0.03))
+        // Left ear.
+        lidPath.line(to: NSPoint(x: -0.4, y: depth))
+        lidPath.line(to: NSPoint(x: -half, y: depth - 0.075))
         lidPath.close()
+        // Square holes the front handle comes up through, and the touret slot.
         for cx in [CGFloat(0.17), -0.17] {
-            lidPath.append(Self.rect(NSRect(x: cx - 0.035, y: 0.022, width: 0.07, height: 0.036), radius: 0.012))
+            lidPath.append(Self.rect(NSRect(x: cx - 0.016, y: depth - 0.052, width: 0.032, height: 0.028), radius: 0.005))
         }
+        lidPath.append(Self.rect(NSRect(x: -0.026, y: depth - 0.034, width: 0.052, height: 0.012), radius: 0.004))
         let lid = cutPiece(lidPath, outer: flapTrim, inner: flapInterior, outerIsPositiveZ: false)
         lid.simdEulerAngles = [.pi / 2, 0, 0]
         flapHinge.addChildNode(lid)
