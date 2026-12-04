@@ -74,6 +74,14 @@ struct BagPhysics {
     /// Dust bag: 0 wrapped, 1 off.
     var dust = Spring(x: 1)
     var dustTarget = 1.0
+    /// Handles hinge at their bases (radians, + leans towards the viewer).
+    var frontHandle = Spring()
+    var backHandle = Spring()
+
+    /// Where the handles settle: upright when closed; when open the front one
+    /// flops forward over the front panel and the back one leans back.
+    var frontHandleTarget: Double { 0.95 * Double(smoothstep(0.3, 0.85, Float(min(1, max(0, flap.x))))) }
+    var backHandleTarget: Double { -0.28 * Double(smoothstep(0.3, 0.85, Float(min(1, max(0, flap.x))))) }
     var hovering = false
     var time = 0.0
 
@@ -92,6 +100,7 @@ struct BagPhysics {
             && squash.isResting(at: 0) && hop.isResting(at: 0)
             && flap.isResting(at: flapTarget) && hover.isResting(at: hovering ? 1 : 0)
             && drop.isResting(at: dropTarget) && dust.isResting(at: dustTarget)
+            && frontHandle.isResting(at: frontHandleTarget) && backHandle.isResting(at: backHandleTarget)
     }
 
     /// Lets go of a drag, keeping the throw.
@@ -181,6 +190,13 @@ struct BagPhysics {
             // Leather swings from the crease: underdamped, so it sways and settles.
             drop.step(to: dropTarget, k: 70, c: 5.5, dt: h)
             dust.step(to: dustTarget, k: 24, c: 9.8, dt: h)
+            // Handles are leather: they flop with a little bounce, and get
+            // pushed around when the bag lurches or tips.
+            let lurch = -accel.dy * 0.00004 - pitch.v * 0.6
+            frontHandle.v += lurch * h * 60
+            backHandle.v -= lurch * h * 60
+            frontHandle.step(to: frontHandleTarget, k: 38, c: 4.2, dt: h)
+            backHandle.step(to: backHandleTarget, k: 45, c: 5, dt: h)
             hover.step(to: hovering ? 1 : 0, k: 210, c: 24, dt: h)
         }
     }
@@ -197,6 +213,8 @@ struct BagPhysics {
 
     mutating func jiggle(_ strength: Double = 1) {
         squash.v += 2.4 * strength
+        frontHandle.v += 1.6 * strength
+        backHandle.v -= 1.0 * strength
         lock.velocity += 7 * strength
         cloche.velocity -= 5 * strength
     }

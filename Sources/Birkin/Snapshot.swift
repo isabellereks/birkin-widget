@@ -32,7 +32,10 @@ enum Snapshot {
             if id == "bleu-jean" {
                 rig.pivot.simdOrientation = simd_quatf(angle: 1.45, axis: [0, 1, 0])
             }
-            rig.pose(open: flap, dropAngle: BagRig.dropTarget(open: flap), lockAngle: 0, clocheAngle: 0, roll: Float(swing))
+            var p = BagPhysics()
+            p.flap.x = Double(flap)
+            rig.pose(open: flap, dropAngle: BagRig.dropTarget(open: flap), lockAngle: 0, clocheAngle: 0, roll: Float(swing),
+                     frontHandleTilt: Float(p.frontHandleTarget), backHandleTilt: Float(p.backHandleTarget))
             if id == "craie" { rig.setDust(0) }
             let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
             renderer.scene = rig.scene

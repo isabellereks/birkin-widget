@@ -47,6 +47,12 @@ final class BagRig {
     private var blended: [BlendedMesh] = []
     private let frontHandle = SCNNode()
     private let backHandle = SCNNode()
+    /// The handle arcs, hinged where they meet the panels so they can flop.
+    private let frontArc = SCNNode()
+    private let backArc = SCNNode()
+    private static let handleBase: Float = 0.69
+    private static let handleBaseZ: Float = 0.05
+    private static let frontArcOrigin = SIMD3<Float>(0, 0.69, 0.05)
     private let flapHinge = SCNNode()
     private let dropHinge = SCNNode()
     private var sangles: [(node: SCNNode, base: SIMD3<Float>, side: Float)] = []
@@ -136,7 +142,7 @@ final class BagRig {
     /// How far the lid has rolled back (radians) at a given opening progress.
     /// Comes to rest just past upright, behind the handles.
     nonisolated static func lidAngle(open a: Float) -> Float {
-        -1.95 * smoothstep(0.15, 1.0, a)
+        -2.5 * smoothstep(0.15, 1.0, a)
     }
 
     /// Angle of the front of the flap relative to the lid. Lifting the flap by
@@ -155,7 +161,8 @@ final class BagRig {
     /// - dropAngle: current angle of the front of the flap (sprung, see `dropTarget`).
     /// - lockAngle / clocheAngle: world angles of the dangling pieces.
     /// - roll: current swing of the bag, so dangling pieces hang straight down.
-    func pose(open a: Float, dropAngle: Float, lockAngle: Float, clocheAngle: Float, roll: Float) {
+    func pose(open a: Float, dropAngle: Float, lockAngle: Float, clocheAngle: Float, roll: Float,
+              frontHandleTilt: Float = 0, backHandleTilt: Float = 0) {
         let twist = smoothstep(0.0, 0.15, a)
         let peel = smoothstep(0.06, 0.3, a)
         let lift = smoothstep(0.2, 0.6, a)
@@ -192,17 +199,23 @@ final class BagRig {
         for mesh in blended { mesh.set(mouth) }
         frontHandle.simdPosition = [0, 0, 0.055 * mouth]
         backHandle.simdPosition = [0, 0, -0.055 * mouth]
+        // Handles pivot at their bases: once the flap is off them the front one
+        // flops forward and the back one leans back (sprung, see BagPhysics).
+        frontArc.simdEulerAngles = [frontHandleTilt, 0, 0]
+        backArc.simdEulerAngles = [backHandleTilt, 0, 0]
         touret.simdPosition = touretRest + SIMD3(0, 0, 0.03 * mouth)
         touret.simdEulerAngles = [Self.dropTilt * (1 - 0.35 * mouth), 0, 0]
 
         // Padlock hangs from the handle beside the clochette, resting on the flap.
-        lockPivot.simdPosition = lockRest + SIMD3(0, 0, 0.055 * mouth)
-        lockPivot.simdOrientation = simd_quatf(angle: clocheRestTilt * (1 - lift), axis: [1, 0, 0])
+        // (These hang from the front handle, so they ride along as it flops and
+        // counter-rotate to keep hanging down.)
+        lockPivot.simdPosition = lockRest - Self.frontArcOrigin
+        lockPivot.simdOrientation = simd_quatf(angle: clocheRestTilt * (1 - lift) - frontHandleTilt, axis: [1, 0, 0])
             * simd_quatf(angle: lockAngle - roll + 0.28, axis: [0, 0, 1])
 
         // The clochette rests on the flap; once the flap lifts it hangs free.
-        clochePivot.simdPosition = clocheRest + SIMD3(0, 0, 0.055 * mouth)
-        clochePivot.simdOrientation = simd_quatf(angle: clocheRestTilt * (1 - lift), axis: [1, 0, 0])
+        clochePivot.simdPosition = clocheRest - Self.frontArcOrigin
+        clochePivot.simdOrientation = simd_quatf(angle: clocheRestTilt * (1 - lift) - frontHandleTilt, axis: [1, 0, 0])
             * simd_quatf(angle: clocheAngle - roll, axis: [0, 0, 1])
     }
 
@@ -397,7 +410,11 @@ final class BagRig {
             // Drawn after the flap, so while the flap swings past (through the
             // slits on a real Birkin) it passes behind the handles cleanly.
             handleNode.renderingOrder = 20
-            node.addChildNode(handleNode)
+            let arc = side > 0 ? frontArc : backArc
+            arc.simdPosition = [0, Self.handleBase, side * Self.handleBaseZ]
+            handleNode.simdPosition = [0, -Self.handleBase, -side * Self.handleBaseZ]
+            arc.addChildNode(handleNode)
+            node.addChildNode(arc)
 
             for x: Float in [-0.17, 0.17] {
                 let tab = box(0.06, 0.075, 0.01, chamfer: 0.004, material: trim)
@@ -580,7 +597,7 @@ final class BagRig {
 
         // Cadenas: a small padlock with a tall shackle, hanging on a leather
         // loop from the front handle beside the clochette.
-        bag.addChildNode(lockPivot)
+        frontArc.addChildNode(lockPivot)
         lockPivot.addChildNode(handleLoop())
         let loop = box(0.012, 0.17, 0.005, chamfer: 0.0025, material: trim)
         loop.simdPosition = [0, -0.085, 0.03]
@@ -626,7 +643,7 @@ final class BagRig {
 
     /// Leather bell holding the padlock key, on a strap looped round the front handle.
     private func buildClochette() {
-        bag.addChildNode(clochePivot)
+        frontArc.addChildNode(clochePivot)
         clochePivot.addChildNode(handleLoop())
         let strap = box(0.02, 0.2, 0.006, chamfer: 0.003, material: trim)
         strap.simdPosition = [0, -0.1, 0.03]

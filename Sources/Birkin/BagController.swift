@@ -642,7 +642,9 @@ final class BagController: NSObject {
                  dropAngle: Float(physics.drop.x),
                  lockAngle: Float(physics.lock.angle),
                  clocheAngle: Float(physics.cloche.angle),
-                 roll: roll)
+                 roll: roll,
+                 frontHandleTilt: Float(physics.frontHandle.x),
+                 backHandleTilt: Float(physics.backHandle.x))
     }
 
     private func saveOrigin() {
