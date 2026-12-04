@@ -30,7 +30,7 @@ final class BagRig {
     static let iconMask = 1 << 2
 
     /// Distance from the bottom of the bag to the top of the handles.
-    static let handleTop: Float = 1.06
+    static let handleTop: Float = 1.16
     /// Where the pivot sits in the scene.
     static let pivotBase = SIMD3<Float>(0, 0.5, 0)
     /// The front of the flap tilts back to follow the front panel.
@@ -254,7 +254,7 @@ final class BagRig {
     private func setUpScene() {
         scene.background.contents = NSColor.clear
         scene.lightingEnvironment.contents = Textures.environment()
-        scene.lightingEnvironment.intensity = 0.7
+        scene.lightingEnvironment.intensity = 0.9
 
         let cam = SCNCamera()
         cam.fieldOfView = 20
@@ -275,20 +275,20 @@ final class BagRig {
         let key = SCNNode()
         let light = SCNLight()
         light.type = .directional
-        light.intensity = 1100
+        light.intensity = 850
         light.color = NSColor(srgbRed: 1, green: 0.97, blue: 0.93, alpha: 1)
         light.castsShadow = true
         light.shadowMapSize = CGSize(width: 2048, height: 2048)
-        light.shadowRadius = 4
-        light.shadowSampleCount = 8
-        light.shadowColor = NSColor(white: 0, alpha: 0.45)
+        light.shadowRadius = 10
+        light.shadowSampleCount = 16
+        light.shadowColor = NSColor(white: 0, alpha: 0.22)
         light.shadowBias = 2
         light.orthographicScale = 1.4
         light.zNear = 0.1
         light.zFar = 20
         light.automaticallyAdjustsShadowProjection = false
         key.light = light
-        key.simdPosition = [-2.0, 6.0, 1.2]
+        key.simdPosition = [-1.6, 5.5, 3.5]
         key.look(at: SCNVector3(0, 0.2, 0))
         scene.rootNode.addChildNode(key)
 
@@ -416,12 +416,13 @@ final class BagRig {
             let steps = 40
             for i in 0...steps {
                 let a = Float(i) / Float(steps) * .pi
-                let x = 0.17 * spow(cos(a), 0.7)
-                let y = 0.69 + (Self.handleTop - 0.69) * spow(sin(a), 0.72)
-                let z = side * (0.05 + (side > 0 ? 0.1 : 0.05) * sin(a))
+                // Tall, slim arch with almost straight legs.
+                let x = 0.167 * spow(cos(a), 0.55)
+                let y = 0.69 + (Self.handleTop - 0.69) * spow(sin(a), 0.55)
+                let z = side * (0.05 + 0.03 * sin(a))
                 path.append([x, y, z])
             }
-            let handle = Mesh.tube(path, radius: 0.028, sides: 18)
+            let handle = Mesh.tube(path, radius: 0.024, sides: 20)
             handle.materials = [leather]
             let handleNode = SCNNode(geometry: handle)
             // Drawn after the flap, so while the flap swings past (through the
@@ -633,25 +634,25 @@ final class BagRig {
         // loop from the front handle beside the clochette.
         frontArc.addChildNode(lockPivot)
         lockPivot.addChildNode(handleLoop())
-        let loop = box(0.012, 0.17, 0.005, chamfer: 0.0025, material: trim)
-        loop.simdPosition = [0, -0.085, 0.03]
+        let loop = box(0.012, 0.25, 0.005, chamfer: 0.0025, material: trim)
+        loop.simdPosition = [0, -0.125, 0.03]
         lockPivot.addChildNode(loop)
         var shacklePath: [SIMD3<Float>] = []
         for i in 0...24 {
             let t = Float(i) / 24
             let ang = Float.pi * t
-            shacklePath.append([-0.019 * cos(ang), -0.19 + 0.019 * sin(ang), 0.03])
+            shacklePath.append([-0.019 * cos(ang), -0.27 + 0.019 * sin(ang), 0.03])
         }
-        shacklePath.insert([0.019, -0.214, 0.03], at: 0)
-        shacklePath.append([-0.019, -0.214, 0.03])
+        shacklePath.insert([0.019, -0.294, 0.03], at: 0)
+        shacklePath.append([-0.019, -0.294, 0.03])
         let shackle = Mesh.tube(shacklePath, radius: 0.005, sides: 10)
         shackle.materials = [metal]
         lockPivot.addChildNode(SCNNode(geometry: shackle))
         let lockBody = box(0.058, 0.054, 0.022, chamfer: 0.011, material: metal)
-        lockBody.simdPosition = [0, -0.24, 0.03]
+        lockBody.simdPosition = [0, -0.32, 0.03]
         lockPivot.addChildNode(lockBody)
         let keyhole = box(0.005, 0.012, 0.002, chamfer: 0.001, material: slot)
-        keyhole.simdPosition = [0, -0.246, 0.0415]
+        keyhole.simdPosition = [0, -0.326, 0.0415]
         lockPivot.addChildNode(keyhole)
     }
 
@@ -679,8 +680,8 @@ final class BagRig {
     private func buildClochette() {
         frontArc.addChildNode(clochePivot)
         clochePivot.addChildNode(handleLoop())
-        let strap = box(0.02, 0.2, 0.006, chamfer: 0.003, material: trim)
-        strap.simdPosition = [0, -0.1, 0.03]
+        let strap = box(0.018, 0.29, 0.006, chamfer: 0.003, material: trim)
+        strap.simdPosition = [0, -0.145, 0.03]
         clochePivot.addChildNode(strap)
 
         let bell = Mesh.loft([
@@ -693,7 +694,7 @@ final class BagRig {
         ], segments: 32, uvScale: 1)
         bell.materials = [leather, leather]
         let bellNode = SCNNode(geometry: bell)
-        bellNode.simdPosition = [0, -0.285, 0.03]
+        bellNode.simdPosition = [0, -0.375, 0.03]
         clochePivot.addChildNode(bellNode)
         let stitch = Mesh.stitches(
             along: [[-0.033, -0.07, 0.0155], [-0.031, 0.03, 0.0145], [0, 0.07, 0.013], [0.031, 0.03, 0.0145], [0.033, -0.07, 0.0155]]
@@ -707,15 +708,15 @@ final class BagRig {
         bow.materials = [metal]
         let bowNode = SCNNode(geometry: bow)
         bowNode.simdEulerAngles = [.pi / 2, 0, 0]
-        bowNode.simdPosition = [0, -0.38, 0.03]
+        bowNode.simdPosition = [0, -0.47, 0.03]
         clochePivot.addChildNode(bowNode)
         let shaft = SCNCylinder(radius: 0.004, height: 0.05)
         shaft.materials = [metal]
         let shaftNode = SCNNode(geometry: shaft)
-        shaftNode.simdPosition = [0, -0.41, 0.03]
+        shaftNode.simdPosition = [0, -0.5, 0.03]
         clochePivot.addChildNode(shaftNode)
         let bit = box(0.014, 0.018, 0.004, chamfer: 0.0015, material: metal)
-        bit.simdPosition = [0.008, -0.425, 0.03]
+        bit.simdPosition = [0.008, -0.515, 0.03]
         clochePivot.addChildNode(bit)
     }
 
