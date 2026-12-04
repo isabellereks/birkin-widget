@@ -63,6 +63,10 @@ final class BagRig {
     private let metal = SCNMaterial()
     private let edge = SCNMaterial()
     private let thread = SCNMaterial()
+    /// The flap's own copies of the leather, so it can stop writing depth
+    /// while it swings past the handles.
+    private let flapTrim = SCNMaterial()
+    private let flapInterior = SCNMaterial()
     private let cotton = SCNMaterial()
 
     // Dust bag.
@@ -116,6 +120,8 @@ final class BagRig {
         // Tone-on-tone thread, a touch lighter than the leather.
         thread.diffuse.contents = color.color.blended(withFraction: 0.22, of: .white)
         metal.diffuse.contents = hardware.color
+        mirror(trim, into: flapTrim)
+        mirror(interior, into: flapInterior)
     }
 
     // MARK: - Pose
@@ -163,6 +169,12 @@ final class BagRig {
             s.node.simdEulerAngles = [0, s.side * 0.18 * peel * (1 - settle), 0]
         }
 
+        // While the flap is moving it doesn't write depth, so the handles
+        // (drawn after it) stay in front instead of being sliced through.
+        let passing = a > 0.02 && a < 0.98
+        flapTrim.writesToDepthBuffer = !passing
+        flapInterior.writesToDepthBuffer = !passing
+
         // 3. The flap rolls back; its front hangs and swings from the crease.
         flapHinge.simdPosition = hingeRest + SIMD3(0, 0, -0.12 * mouth)
         flapHinge.simdEulerAngles = [Self.lidAngle(open: a), 0, 0]
@@ -183,6 +195,19 @@ final class BagRig {
         clochePivot.simdPosition = clocheRest + SIMD3(0, 0, 0.15 * mouth)
         clochePivot.simdOrientation = simd_quatf(angle: clocheRestTilt * (1 - lift), axis: [1, 0, 0])
             * simd_quatf(angle: clocheAngle - roll, axis: [0, 0, 1])
+    }
+
+    private func mirror(_ src: SCNMaterial, into dst: SCNMaterial) {
+        dst.lightingModel = src.lightingModel
+        for (s, d) in [(src.diffuse, dst.diffuse), (src.roughness, dst.roughness), (src.metalness, dst.metalness),
+                       (src.normal, dst.normal), (src.multiply, dst.multiply), (src.clearCoat, dst.clearCoat),
+                       (src.clearCoatRoughness, dst.clearCoatRoughness)] {
+            d.contents = s.contents
+            d.intensity = s.intensity
+            d.contentsTransform = s.contentsTransform
+            d.wrapS = s.wrapS
+            d.wrapT = s.wrapT
+        }
     }
 
     // MARK: - Scene
@@ -350,7 +375,11 @@ final class BagRig {
             }
             let handle = Mesh.tube(path, radius: 0.024, sides: 16)
             handle.materials = [leather]
-            node.addChildNode(SCNNode(geometry: handle))
+            let handleNode = SCNNode(geometry: handle)
+            // Drawn after the flap, so while the flap swings past (through the
+            // slits on a real Birkin) it passes behind the handles cleanly.
+            handleNode.renderingOrder = 20
+            node.addChildNode(handleNode)
 
             for x: Float in [-0.2, 0.2] {
                 let tab = box(0.06, 0.075, 0.01, chamfer: 0.004, material: trim)
@@ -378,7 +407,8 @@ final class BagRig {
 
         // Lid, hinged at the back edge, slightly wider than the body.
         let lid = box(1.0, 0.022, 0.176, chamfer: 0.011, material: trim)
-        lid.geometry?.materials = [trim, trim, trim, trim, trim, interior]
+        lid.geometry?.materials = [flapTrim, flapTrim, flapTrim, flapTrim, flapTrim, flapInterior]
+        lid.renderingOrder = 10
         lid.simdPosition = [0, 0, 0.088]
         flapHinge.addChildNode(lid)
         let lidStitch = Mesh.stitches(
@@ -386,13 +416,16 @@ final class BagRig {
                 .map { SIMD3<Float>($0[0], $0[1], $0[2] - 0.088) },
             normals: Array(repeating: [0, 1, 0], count: 4))
         lidStitch.materials = [thread]
-        lid.addChildNode(SCNNode(geometry: lidStitch))
+        let lidStitchNode = SCNNode(geometry: lidStitch)
+        lidStitchNode.renderingOrder = 5
+        lid.addChildNode(lidStitchNode)
 
         // Front drop (~8 cm), hinged along the lid's front edge.
         dropHinge.simdPosition = [0, 0, 0.176]
         flapHinge.addChildNode(dropHinge)
         let drop = box(1.0, 0.25, 0.022, chamfer: 0.011, material: trim)
-        drop.geometry?.materials = [trim, trim, interior, trim, trim, trim]
+        drop.geometry?.materials = [flapTrim, flapTrim, flapInterior, flapTrim, flapTrim, flapTrim]
+        drop.renderingOrder = 10
         drop.simdPosition = [0, -0.125, 0]
         dropHinge.addChildNode(drop)
         let dropStitch = Mesh.stitches(
@@ -400,7 +433,9 @@ final class BagRig {
                 .map { SIMD3<Float>($0[0], $0[1], $0[2]) },
             normals: Array(repeating: [0, 0, 1], count: 4))
         dropStitch.materials = [thread]
-        drop.addChildNode(SCNNode(geometry: dropStitch))
+        let dropStitchNode = SCNNode(geometry: dropStitch)
+        dropStitchNode.renderingOrder = 5
+        drop.addChildNode(dropStitchNode)
 
         // Sangles: attached to the body. They wrap round the sides, over the
         // closed flap, and run to the touret. This frame matches the flap front.
