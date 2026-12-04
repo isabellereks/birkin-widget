@@ -136,13 +136,17 @@ final class BagRig {
         metal.diffuse.contents = hardware.color
         mirror(trim, into: flapTrim)
         mirror(interior, into: flapInterior)
-        // The flap's underside is lined: plain dark charcoal-taupe, no grain.
-        flapInterior.diffuse.contents = NSColor(srgbRed: 0.29, green: 0.27, blue: 0.28, alpha: 1)
-            .blended(withFraction: 0.12, of: color.color)
-        flapInterior.normal.contents = nil
-        flapInterior.ambientOcclusion.contents = nil
-        flapInterior.multiply.contents = nil
-        flapInterior.roughness.contents = NSNumber(value: 0.8)
+        // The flap's underside is lined in chèvre (goatskin) in the same colour,
+        // a shade deeper, with its own fine grain whatever the outside leather.
+        let lining = Textures.normalMap(for: .chevre)
+        let liningTiling = LeatherTexture.chevre.tiling * 0.35
+        flapInterior.diffuse.contents = color.color.blended(withFraction: 0.22, of: .black)
+        flapInterior.normal.contents = lining
+        flapInterior.normal.intensity = 0.6
+        flapInterior.normal.contentsTransform = SCNMatrix4MakeScale(liningTiling, liningTiling, 1)
+        flapInterior.ambientOcclusion.contents = Textures.occlusionMap(for: .chevre)
+        flapInterior.ambientOcclusion.contentsTransform = SCNMatrix4MakeScale(liningTiling, liningTiling, 1)
+        flapInterior.roughness.contents = NSNumber(value: 0.55)
         flapInterior.clearCoat.contents = NSNumber(value: 0)
     }
 
@@ -154,7 +158,7 @@ final class BagRig {
     /// How far the lid has rolled back (radians) at a given opening progress.
     /// Comes to rest just past upright, behind the handles.
     nonisolated static func lidAngle(open a: Float) -> Float {
-        -1.62 * smoothstep(0.15, 1.0, a)
+        -1.78 * smoothstep(0.15, 1.0, a)
     }
 
     /// Angle of the front of the flap relative to the lid. Lifting the flap by
