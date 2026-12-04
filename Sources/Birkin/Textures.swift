@@ -92,7 +92,7 @@ enum Textures {
         _ = normalMap(for: texture)
         let h = heightCache[texture] ?? []
         let lo = h.min() ?? 0, hi = h.max() ?? 1
-        let depth: Float = texture == .croc ? 0.6 : (texture == .box || texture == .swift ? 0.1 : 0.3)
+        let depth: Float = texture == .croc ? 0.5 : (texture == .box || texture == .swift ? 0.06 : 0.16)
         var px = [UInt8](repeating: 255, count: h.count * 4)
         for i in h.indices {
             let t = (h[i] - lo) / max(1e-5, hi - lo)
@@ -114,7 +114,7 @@ enum Textures {
         var px = [UInt8](repeating: 255, count: size * size * 4)
         for i in 0..<(size * size) {
             let n = a[i] * 0.55 + b[i] * 0.3 + c[i] * 0.15
-            let v = UInt8(min(255, (0.9 + 0.1 * n) * 255))
+            let v = UInt8(min(255, (0.965 + 0.035 * n) * 255))
             px[i * 4] = v; px[i * 4 + 1] = v; px[i * 4 + 2] = v
         }
         let image = makeImage(px, width: size, height: size, space: CGColorSpaceCreateDeviceRGB())
