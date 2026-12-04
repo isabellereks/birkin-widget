@@ -52,6 +52,8 @@ final class BagRig {
     private var sangles: [(node: SCNNode, base: SIMD3<Float>, side: Float)] = []
     private let touret = SCNNode()
     private let twistBar = SCNNode()
+    private let sangleFrame = SCNNode()
+    private let sangleRest = SIMD3<Float>(0, 0.744 - 0.125 * cos(0.45), 0.086 + 0.125 * sin(0.45))
     private let lockPivot = SCNNode()
     private let clochePivot = SCNNode()
 
@@ -122,16 +124,17 @@ final class BagRig {
     /// - lockAngle / clocheAngle: world angles of the dangling pieces.
     /// - roll: current swing of the bag, so dangling pieces hang straight down.
     /// How far the lid has rolled back (radians) at a given opening progress.
-    /// One eased motion, coming to rest just past upright against the back handle.
+    /// Comes to rest just past upright, behind the handles.
     nonisolated static func lidAngle(open a: Float) -> Float {
-        -1.95 * smoothstep(0.2, 1.0, a)
+        -1.75 * smoothstep(0.18, 1.0, a)
     }
 
-    /// Where the front of the flap wants to hang: straight down under gravity,
-    /// apart from its slight outward flare when the bag is closed.
-    /// The physics springs towards this so the leather swings and settles.
+    /// Angle of the front of the flap relative to the lid. Lifting the flap by
+    /// its front edge unfolds it, so it ends as one flat panel standing up
+    /// behind the handles with its underside showing.
+    /// The physics springs towards this so the leather sways and settles.
     nonisolated static func dropTarget(open a: Float) -> Float {
-        -lidAngle(open: a) + dropTilt * (1 - smoothstep(0.2, 0.5, a))
+        dropTilt + (-.pi / 2 - dropTilt) * smoothstep(0.1, 0.75, a)
     }
 
     /// - open: 0 closed … 1 fully open.
@@ -147,9 +150,17 @@ final class BagRig {
         // 1. The touret bar turns from horizontal (locked) to upright.
         twistBar.simdEulerAngles = [0, 0, .pi / 2 * (1 - twist)]
 
-        // 2. Each sangle peels off the touret, hinging where it wraps round the side.
+        // 2. Each sangle lifts off the touret, and once the flap is out from
+        //    under it, settles flat against the front of the bag (sangles are
+        //    attached to the body, not the flap).
+        // The front panel stands up straighter and moves forward as the bag
+        // opens; the sangles and touret ride on it.
+        let settle = smoothstep(0.3, 0.65, a)
+        let panelTilt = Self.dropTilt * (1 - 0.85 * mouth)
+        sangleFrame.simdPosition = sangleRest + SIMD3(0, 0, 0.074 * mouth - 0.022 * settle * (1 - mouth))
+        sangleFrame.simdEulerAngles = [panelTilt, 0, 0]
         for s in sangles {
-            s.node.simdEulerAngles = [0, s.side * 0.42 * peel, 0]
+            s.node.simdEulerAngles = [0, s.side * 0.18 * peel * (1 - settle), 0]
         }
 
         // 3. The flap rolls back; its front hangs and swings from the crease.
@@ -161,10 +172,11 @@ final class BagRig {
         for mesh in blended { mesh.set(mouth) }
         frontHandle.simdPosition = [0, 0, 0.15 * mouth]
         backHandle.simdPosition = [0, 0, -0.15 * mouth]
-        touret.simdPosition = touretRest + SIMD3(0, 0, 0.065 * mouth)
+        touret.simdPosition = touretRest + SIMD3(0, 0, 0.07 * mouth)
+        touret.simdEulerAngles = [Self.dropTilt * (1 - 0.85 * mouth), 0, 0]
 
         // Padlock hangs straight down from the touret.
-        lockPivot.simdOrientation = simd_quatf(angle: -Self.dropTilt, axis: [1, 0, 0])
+        lockPivot.simdOrientation = simd_quatf(angle: -Self.dropTilt * (1 - 0.85 * mouth), axis: [1, 0, 0])
             * simd_quatf(angle: lockAngle - roll, axis: [0, 0, 1])
 
         // The clochette rests on the flap; once the flap lifts it hangs free.
@@ -366,6 +378,7 @@ final class BagRig {
 
         // Lid, hinged at the back edge, slightly wider than the body.
         let lid = box(1.0, 0.022, 0.176, chamfer: 0.011, material: trim)
+        lid.geometry?.materials = [trim, trim, trim, trim, trim, interior]
         lid.simdPosition = [0, 0, 0.088]
         flapHinge.addChildNode(lid)
         let lidStitch = Mesh.stitches(
@@ -379,6 +392,7 @@ final class BagRig {
         dropHinge.simdPosition = [0, 0, 0.176]
         flapHinge.addChildNode(dropHinge)
         let drop = box(1.0, 0.25, 0.022, chamfer: 0.011, material: trim)
+        drop.geometry?.materials = [trim, trim, interior, trim, trim, trim]
         drop.simdPosition = [0, -0.125, 0]
         dropHinge.addChildNode(drop)
         let dropStitch = Mesh.stitches(
@@ -388,7 +402,11 @@ final class BagRig {
         dropStitch.materials = [thread]
         drop.addChildNode(SCNNode(geometry: dropStitch))
 
-        // Sangles: wrap round the sides of the flap and run to the touret.
+        // Sangles: attached to the body. They wrap round the sides, over the
+        // closed flap, and run to the touret. This frame matches the flap front.
+        sangleFrame.simdPosition = sangleRest
+        sangleFrame.simdEulerAngles = [Self.dropTilt, 0, 0]
+        bag.addChildNode(sangleFrame)
         for side: Float in [-1, 1] {
             // Pivot at the side of the flap, where the sangle wraps round.
             let sangle = SCNNode()
@@ -419,7 +437,7 @@ final class BagRig {
                 sangle.addChildNode(studNode)
             }
             sangle.simdPosition = base
-            drop.addChildNode(sangle)
+            sangleFrame.addChildNode(sangle)
             sangles.append((sangle, base, side))
         }
     }

@@ -17,10 +17,11 @@ enum Snapshot {
 
         let looks: [(String, LeatherTexture, Hardware, Double, Float)] = [
             ("rose-sakura", .togo, .gold, 0, 0),
+            ("rose-sakura", .togo, .gold, 0, 0.3),
+            ("rose-sakura", .togo, .gold, 0, 0.5),
+            ("rose-sakura", .togo, .gold, 0, 0.7),
+            ("rose-sakura", .togo, .gold, 0, 1),
             ("bleu-jean", .epsom, .gold, 0, 0),
-            ("noir", .togo, .gold, 0, 0.6),
-            ("noir", .togo, .gold, 0, 1),
-            ("craie", .togo, .gold, 0, 0),
         ]
         for (id, texture, hardware, swing, flap) in looks {
             let rig = BagRig()
