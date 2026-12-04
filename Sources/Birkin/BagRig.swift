@@ -178,7 +178,7 @@ final class BagRig {
     /// - lockAngle / clocheAngle: world angles of the dangling pieces.
     /// - roll: current swing of the bag, so dangling pieces hang straight down.
     func pose(open a: Float, dropAngle: Float, lockAngle: Float, clocheAngle: Float, roll: Float,
-              frontHandleTilt: Float = 0, backHandleTilt: Float = 0) {
+              frontHandleTilt: Float = 0, backHandleTilt: Float = 0, full: Float = 0) {
         let twist = smoothstep(0.0, 0.12, a)
         let lift = smoothstep(0.2, 0.6, a)
         let mouth = smoothstep(0.35, 0.95, a)
@@ -222,7 +222,7 @@ final class BagRig {
         dropHinge.simdEulerAngles = [dropAngle, 0, 0]
 
         // 4. The gussets unfold and the panels part, taking the handles with them.
-        for mesh in blended { mesh.set(mouth) }
+        for mesh in blended { mesh.set(mouth, full: full) }
         frontHandle.simdPosition = [0, 0, 0.055 * mouth]
         backHandle.simdPosition = [0, 0, -0.055 * mouth]
         // Handles pivot at their bases: once the flap is off them the front one
@@ -270,7 +270,7 @@ final class BagRig {
         cam.zNear = 0.1
         cam.zFar = 30
         // Soft contact shadows in creases, under the flap and around hardware.
-        cam.screenSpaceAmbientOcclusionIntensity = 0.9
+        cam.screenSpaceAmbientOcclusionIntensity = 0
         cam.screenSpaceAmbientOcclusionRadius = 0.06
         cam.screenSpaceAmbientOcclusionNormalThreshold = 0.3
         cam.screenSpaceAmbientOcclusionDepthThreshold = 0.05
@@ -287,9 +287,9 @@ final class BagRig {
         light.intensity = 850
         light.color = NSColor(srgbRed: 1, green: 0.97, blue: 0.93, alpha: 1)
         light.castsShadow = true
-        light.shadowMapSize = CGSize(width: 2048, height: 2048)
+        light.shadowMapSize = CGSize(width: 1024, height: 1024)
         light.shadowRadius = 10
-        light.shadowSampleCount = 16
+        light.shadowSampleCount = 8
         light.shadowColor = NSColor(white: 0, alpha: 0.22)
         light.shadowBias = 2
         light.orthographicScale = 1.4
@@ -363,6 +363,14 @@ final class BagRig {
         .init(y: 0.733, w: width(0.733), d: 0.15, n: 14, pinch: 0.135),
     ]
 
+    /// Stuffed full: the body swells through the middle; the top stays slim.
+    private static let fullSections: [Mesh.Section] = closedSections.map { s in
+        // Swells through the lower and middle body only, clear of the flap.
+        let swell = sin(min(1, max(0, s.y / 0.5)) * .pi)
+        return Mesh.Section(y: s.y, w: s.w + 0.018 * swell, d: s.d + 0.1 * swell, n: s.n,
+                            pinch: s.pinch * 0.7, bulge: s.bulge + 0.022 * swell)
+    }
+
     /// Open: the gussets unfold and the mouth widens.
     private static let openSections: [Mesh.Section] = closedSections.map { s in
         guard s.y >= 0.42 else { return s }
@@ -374,6 +382,7 @@ final class BagRig {
         let body = BlendedMesh(
             Mesh.bagBodyMesh(Self.closedSections, segments: 96, inset: 0.022, liningFrom: 0.42),
             Mesh.bagBodyMesh(Self.openSections, segments: 96, inset: 0.022, liningFrom: 0.42),
+            full: Mesh.bagBodyMesh(Self.fullSections, segments: 96, inset: 0.022, liningFrom: 0.42),
             materials: [leather, interior])
         bag.addChildNode(body.node)
         blended.append(body)
@@ -404,6 +413,7 @@ final class BagRig {
                         return Mesh.stitchesMesh(along: path, normals: normals, count: 54)
                     }
                     let seam = BlendedMesh(build(Self.closedSections), build(Self.openSections),
+                                           full: build(Self.fullSections),
                                            materials: [part == 0 ? edge : thread])
                     bag.addChildNode(seam.node)
                     blended.append(seam)

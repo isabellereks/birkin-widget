@@ -107,7 +107,9 @@ enum Mesh {
         var pts: [SIMD2<Float>] = []
         var lengths: [Float] = [0]
         for i in 0...dense {
-            pts.append(s.pinched(s.point(Float(i) / Float(dense) * 2 * .pi)))
+            // Close the ring exactly: sin(2π) isn't exactly 0 in floating point,
+            // and the superellipse power amplifies that into a visible seam.
+            pts.append(i == dense ? pts[0] : s.pinched(s.point(Float(i) / Float(dense) * 2 * .pi)))
             if i > 0 { lengths.append(lengths[i - 1] + simd_distance(pts[i], pts[i - 1])) }
         }
         let perimeter = lengths[dense]
@@ -426,16 +428,21 @@ struct RawMesh {
 final class BlendedMesh {
     private let a: RawMesh
     private let b: RawMesh
+    /// Optional third shape (the bag stuffed full), added on top.
+    private let c: RawMesh?
     private let elements: [SCNGeometryElement]
     private let texcoords: SCNGeometrySource
     private let materials: [SCNMaterial]
     let node = SCNNode()
     private var weight: Float = -1
+    private var fullness: Float = -1
 
-    init(_ a: RawMesh, _ b: RawMesh, materials: [SCNMaterial]) {
-        precondition(a.pos.count == b.pos.count, "Blended meshes need matching topology")
+    init(_ a: RawMesh, _ b: RawMesh, full c: RawMesh? = nil, materials: [SCNMaterial]) {
+        precondition(a.pos.count == b.pos.count && (c?.pos.count ?? a.pos.count) == a.pos.count,
+                     "Blended meshes need matching topology")
         self.a = a
         self.b = b
+        self.c = c
         self.materials = materials
         elements = a.elements.map { SCNGeometryElement(indices: $0, primitiveType: .triangles) }
         texcoords = SCNGeometrySource(
@@ -445,18 +452,29 @@ final class BlendedMesh {
         set(0)
     }
 
-    func set(_ w: Float) {
-        guard abs(w - weight) > 1e-4 else { return }
+    func set(_ w: Float, full f: Float = 0) {
+        let f = c == nil ? 0 : f
+        guard abs(w - weight) > 1e-4 || abs(f - fullness) > 1e-4 else { return }
         weight = w
-        let pos: [SIMD3<Float>]
-        let nrm: [SIMD3<Float>]
+        fullness = f
+        var pos: [SIMD3<Float>]
+        var nrm: [SIMD3<Float>]
         if w <= 0 {
             pos = a.pos; nrm = a.nrm
         } else if w >= 1 {
             pos = b.pos; nrm = b.nrm
         } else {
             pos = zip(a.pos, b.pos).map { $0 + ($1 - $0) * w }
-            nrm = zip(a.nrm, b.nrm).map { simd_normalize($0 + ($1 - $0) * w) }
+            nrm = zip(a.nrm, b.nrm).map { $0 + ($1 - $0) * w }
+        }
+        if let c, f > 0 {
+            for i in pos.indices {
+                pos[i] += (c.pos[i] - a.pos[i]) * f
+                nrm[i] += (c.nrm[i] - a.nrm[i]) * f
+            }
+        }
+        if w > 0 && w < 1 || f > 0 {
+            nrm = nrm.map { simd_length($0) > 1e-6 ? simd_normalize($0) : $0 }
         }
         let stride = MemoryLayout<SIMD3<Float>>.stride
         let vertices = SCNGeometrySource(

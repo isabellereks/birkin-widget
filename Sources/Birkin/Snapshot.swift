@@ -17,20 +17,25 @@ enum Snapshot {
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 
         let looks: [(String, LeatherTexture, Hardware, Double, Float)] = [
-            ("rose-sakura", .togo, .gold, 0, 0), ("rose-sakura", .togo, .gold, 0, 1), ("craie", .togo, .gold, 0, 0),
+            ("rose-sakura", .togo, .gold, 0, 0), ("rose-sakura", .togo, .gold, 0, 1),
+            ("etoupe", .togo, .palladium, 0, 1), ("etoupe", .togo, .palladium, 0, 0),
         ]
         for (id, texture, hardware, swing, flap) in looks {
             let rig = BagRig()
             rig.apply(leather: Leather.with(id: id), texture: texture, hardware: hardware)
             rig.pivot.simdOrientation = simd_quatf(angle: Float(swing), axis: [0, 0, 1])
                 * simd_quatf(angle: Float(BagPhysics.restYaw), axis: [0, 1, 0])
+            if id == "etoupe" {
+                rig.pivot.simdOrientation = simd_quatf(angle: -1.0, axis: [0, 1, 0])
+            }
             if id == "bleu-jean" {
                 rig.pivot.simdOrientation = simd_quatf(angle: 1.45, axis: [0, 1, 0])
             }
             var p = BagPhysics()
             p.flap.x = Double(flap)
             rig.pose(open: flap, dropAngle: BagRig.dropTarget(open: flap), lockAngle: 0, clocheAngle: 0, roll: Float(swing),
-                     frontHandleTilt: Float(p.frontHandleTarget), backHandleTilt: Float(p.backHandleTarget))
+                     frontHandleTilt: Float(p.frontHandleTarget), backHandleTilt: Float(p.backHandleTarget),
+                     full: id == "etoupe" ? 1 : 0)
             if id == "craie" { rig.setDust(0) }
             if flap == 1 {
                 let icon = NSWorkspace.shared.icon(for: .pdf)

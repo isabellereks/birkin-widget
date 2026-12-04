@@ -6,7 +6,8 @@ import simd
 
 /// Borderless, transparent window the bag lives in.
 final class BagPanel: NSPanel {
-    override var canBecomeKey: Bool { false }
+    // Becomes key (without activating the app) when clicked, for arrow keys.
+    override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 }
 
@@ -15,6 +16,10 @@ final class BagSceneView: SCNView {
     weak var controller: BagController?
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override func keyDown(with event: NSEvent) {
+        if controller?.key(event) != true { super.keyDown(with: event) }
+    }
     override func mouseDown(with event: NSEvent) { controller?.mouseDown(event) }
     override func mouseDragged(with event: NSEvent) { controller?.mouseDragged(event) }
     override func mouseUp(with event: NSEvent) { controller?.mouseUp(event) }
@@ -232,8 +237,10 @@ final class BagController: NSObject {
         model.$items
             .map(\.count)
             .removeDuplicates()
-            .sink { [weak self] _ in
+            .sink { [weak self] count in
                 guard let self else { return }
+                // Fills out as more goes in: noticeably by ~10 things, full by ~40.
+                self.physics.fullnessTarget = 1 - exp(-Double(count) / 14)
                 DispatchQueue.main.async { self.refreshPill(flash: true) }
             }
             .store(in: &cancellables)
@@ -378,7 +385,22 @@ final class BagController: NSObject {
 
     // MARK: - Mouse
 
+    /// ←/→ turn the bag, ↑/↓ tilt it (after clicking it).
+    func key(_ event: NSEvent) -> Bool {
+        switch event.keyCode {
+        case 123: physics.spin(-1.4)
+        case 124: physics.spin(1.4)
+        case 126: physics.tilt(-0.12)
+        case 125: physics.tilt(0.12)
+        default: return false
+        }
+        wake()
+        return true
+    }
+
     func mouseDown(_ event: NSEvent) {
+        panel.makeKey()
+        panel.makeFirstResponder(sceneView)
         if event.clickCount == 2 {
             model.openBag()
             return
@@ -607,7 +629,7 @@ final class BagController: NSObject {
         let busy = !physics.isSettled || !falling.isEmpty || closeFlapAt != nil
             || CACurrentMediaTime() < pillHoldUntil
         if busy {
-            link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
         } else if model.idleFloat {
             // Gentle floating only needs a low frame rate.
             link.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
@@ -642,7 +664,8 @@ final class BagController: NSObject {
                  clocheAngle: Float(physics.cloche.angle),
                  roll: roll,
                  frontHandleTilt: Float(physics.frontHandle.x),
-                 backHandleTilt: Float(physics.backHandle.x))
+                 backHandleTilt: Float(physics.backHandle.x),
+                 full: Float(max(0, physics.fullness.x)))
     }
 
     private func saveOrigin() {

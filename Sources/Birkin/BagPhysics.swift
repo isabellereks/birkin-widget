@@ -74,6 +74,9 @@ struct BagPhysics {
     /// Dust bag: 0 wrapped, 1 off.
     var dust = Spring(x: 1)
     var dustTarget = 1.0
+    /// How stuffed the bag is, 0…1 (grows with what's inside).
+    var fullness = Spring()
+    var fullnessTarget = 0.0
     /// Handles hinge at their bases (radians, + leans towards the viewer).
     var frontHandle = Spring()
     var backHandle = Spring()
@@ -100,6 +103,7 @@ struct BagPhysics {
             && squash.isResting(at: 0) && hop.isResting(at: 0)
             && flap.isResting(at: flapTarget) && hover.isResting(at: hovering ? 1 : 0)
             && drop.isResting(at: dropTarget) && dust.isResting(at: dustTarget)
+            && fullness.isResting(at: fullnessTarget)
             && frontHandle.isResting(at: frontHandleTarget) && backHandle.isResting(at: backHandleTarget)
     }
 
@@ -141,7 +145,7 @@ struct BagPhysics {
         let limit = 26000.0 * scale
         let mag = hypot(a.dx, a.dy)
         if mag > limit { a.dx *= limit / mag; a.dy *= limit / mag }
-        let beta = 1 - exp(-dt / 0.022)
+        let beta = 1 - exp(-dt / 0.06)
         accel.dx += (a.dx - accel.dx) * beta
         accel.dy += (a.dy - accel.dy) * beta
 
@@ -200,9 +204,10 @@ struct BagPhysics {
             // Leather swings from the crease: underdamped, so it sways and settles.
             drop.step(to: dropTarget, k: 70, c: 5.5, dt: h)
             dust.step(to: dustTarget, k: 24, c: 9.8, dt: h)
+            fullness.step(to: fullnessTarget, k: 30, c: 8, dt: h)
             // Handles are leather: they flop with a little bounce, and get
             // pushed around when the bag lurches or tips.
-            let lurch = -accel.dy * 0.00004 - pitch.v * 0.6
+            let lurch = -pitch.v * 0.4
             frontHandle.v += lurch * h * 60
             backHandle.v -= lurch * h * 60
             frontHandle.step(to: frontHandleTarget, k: 38, c: 4.2, dt: h)
