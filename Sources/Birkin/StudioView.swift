@@ -9,7 +9,13 @@ struct StudioView: View {
     /// The floating card next to the bag draws its own background;
     /// the menu bar version also shows settings.
     var floating = true
-    @State private var showMore = false
+    @State private var showMore: Bool
+
+    init(model: BagModel, floating: Bool = true, expanded: Bool = false) {
+        self.model = model
+        self.floating = floating
+        _showMore = State(initialValue: expanded)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -296,13 +302,17 @@ final class StudioPanelController {
 
     var isOpen: Bool { panel?.isVisible == true }
 
-    func toggle(near bagFrame: NSRect) {
-        isOpen ? close() : open(near: bagFrame)
+    func toggle(near bagFrame: NSRect, expanded: Bool = false) {
+        isOpen ? close() : open(near: bagFrame, expanded: expanded)
     }
 
-    func open(near bagFrame: NSRect) {
+    func open(near bagFrame: NSRect, expanded: Bool = false) {
         let panel = self.panel ?? makePanel()
         self.panel = panel
+        // Fresh content each time, so it opens collapsed or with settings showing.
+        let host = NSHostingView(rootView: StudioView(model: model, floating: true, expanded: expanded))
+        host.wantsLayer = true
+        panel.contentView = host
         let size = panel.contentView?.fittingSize ?? NSSize(width: 304, height: 280)
         let screen = NSScreen.screens.first { $0.frame.intersects(bagFrame) } ?? NSScreen.main ?? NSScreen.screens[0]
         let vf = screen.visibleFrame

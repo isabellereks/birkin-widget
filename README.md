@@ -13,11 +13,11 @@ macOS 14 or later. It updates itself from then on.
 ## Use
 
 - **Click** to take it out of the dust bag, then to open and close it
-- **Drag files** onto it to put them in. Double-click to see what's inside
+- **Drag files** onto it to put them in
 - **Drag or throw** it around
 - **Scroll** or use the **arrow keys** to turn it
 - **Pinch** or ⌥-scroll to resize
-- **Right-click** for colours, leathers, hardware and settings
+- **Double-click** or **right-click** for colours, leathers, hardware and settings
 
 Files go to `~/Library/Application Support/Birkin/Bag`. "Empty Bag" puts them back.
 

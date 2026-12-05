@@ -104,6 +104,7 @@ final class BagController: NSObject {
     private var tip: String?
     /// Opened by a click (rather than just for a drop).
     private var heldOpen = false
+    private var lastTapTime: CFTimeInterval = 0
 
     private struct Falling {
         let node: SCNNode
@@ -403,7 +404,12 @@ final class BagController: NSObject {
         panel.makeKey()
         panel.makeFirstResponder(sceneView)
         if event.clickCount == 2 {
-            model.openBag()
+            // Double-click opens settings. Undo the first click's open/close.
+            if !model.inDustBag, CACurrentMediaTime() - lastTapTime < NSEvent.doubleClickInterval {
+                heldOpen.toggle()
+                physics.flapTarget = heldOpen ? 1 : 0
+            }
+            studio.open(near: panel.frame, expanded: true)
             return
         }
         let mouse = NSEvent.mouseLocation
@@ -437,6 +443,7 @@ final class BagController: NSObject {
                 heldOpen.toggle()
                 physics.flapTarget = heldOpen ? 1 : 0
                 physics.jiggle(0.4)
+                lastTapTime = CACurrentMediaTime()
             }
         } else {
             physics.release()
