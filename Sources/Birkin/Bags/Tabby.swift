@@ -12,6 +12,8 @@ import simd
 @MainActor
 final class Tabby: BagDesign {
     let hangTop: Float = TabbyShape.strapApex
+    /// The left strap ring, on the gusset.
+    var charmMount: CharmMount { CharmMount(position: TabbyShape.ringBase(-1) + SIMD3(0.035, -0.01, 0.12), side: 0, lean: 0.3) }
     let displayScale: Float = 1.2
     let mouthY: Float = 0.27
     let dropStartY: Float = 0.95

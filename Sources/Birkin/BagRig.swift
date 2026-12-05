@@ -82,6 +82,13 @@ final class BagRig {
     nonisolated private static let lidDroop: Float = 0.2
     private let sangleRest = SIMD3<Float>(0, 0.744 - BagRig.sangleDrop * cos(0.27), 0.098 + BagRig.sangleDrop * sin(0.27))
     private let lockPivot = SCNNode()
+    /// Keychain charm: clipped to the right handle leg on the Birkin, or
+    /// wherever a design says.
+    private let charmPivot = SCNNode()
+    private let fur = SCNMaterial()
+    private var charmMount = CharmMount(position: [0.168, 0.79, 0.112], side: 0, lean: 0.4)
+    private(set) var charm: Charm = .none
+    private var lastFrontTilt: Float = 0
     private let clochePivot = SCNNode()
 
     private let leather = SCNMaterial()
@@ -157,6 +164,24 @@ final class BagRig {
             buildSideBands()
         }
         buildDustBag()
+        if let design { charmMount = design.charmMount }
+        charmPivot.simdPosition = charmMount.position
+        if design == nil {
+            // Rides on the front handle, like the clochette.
+            charmPivot.simdPosition = charmMount.position - Self.frontArcOrigin
+            frontArc.addChildNode(charmPivot)
+        } else {
+            bag.addChildNode(charmPivot)
+        }
+        fur.lightingModel = .physicallyBased
+        fur.roughness.contents = NSNumber(value: 1)
+        fur.metalness.contents = NSNumber(value: 0)
+        fur.normal.contents = Textures.cotton()
+        fur.normal.intensity = 1
+        fur.normal.wrapS = .repeat
+        fur.normal.wrapT = .repeat
+        fur.normal.contentsTransform = SCNMatrix4MakeScale(3, 3, 1)
+        fur.fresnelExponent = 0
         // Extruded shapes are only tessellated when first drawn: draw once,
         // tiny and off screen, so their real vertices can be re-mapped too.
         let warm = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
@@ -251,9 +276,43 @@ final class BagRig {
         flapInterior.roughness.contents = NSNumber(value: 0.8)
         flapInterior.clearCoat.contents = NSNumber(value: 0)
         syncShapeMaterials()
+        fur.diffuse.contents = color.color.blended(withFraction: 0.12, of: .white) ?? color.color
+    }
+
+    // MARK: - Keychain
+
+    func setCharm(_ charm: Charm) {
+        guard charm != self.charm else { return }
+        self.charm = charm
+        charmPivot.childNodes.forEach { $0.removeFromParentNode() }
+        guard let node = CharmBuilder.make(charm, metal: metal, fur: fur) else { return }
+        node.enumerateHierarchy { n, _ in n.categoryBitMask = Self.hitMask }
+        charmPivot.addChildNode(node)
+    }
+
+    /// - angle: the charm pendulum's world angle; roll: the bag's swing.
+    func poseCharm(angle: Float, roll: Float, dust: Float) {
+        charmPivot.isHidden = dust < 0.7 || charm == .none
+        let swing = angle - roll
+        if charmMount.side == 0 {
+            // On the front: leans out over the panel, swings side to side.
+            let tilt = -charmMount.lean - (design == nil ? lastFrontTilt : 0)
+            charmPivot.simdOrientation = simd_quatf(angle: tilt, axis: [1, 0, 0])
+                * simd_quatf(angle: swing, axis: [0, 0, 1])
+        } else {
+            // On a side: free to swing outwards, cushioned against the bag.
+            let s = charmMount.side
+            var out = -s * swing
+            let rest = charmMount.lean
+            if out < rest { out = rest - (rest - out) * 0.12 }
+            charmPivot.simdOrientation = simd_quatf(angle: -s * out, axis: [0, 0, 1])
+                * simd_quatf(angle: -0.12, axis: [1, 0, 0])
+        }
     }
 
     private func paint(_ c: NSColor, stitching: Stitching) {
+        // The pompom is dyed to match, a touch lighter and softer.
+        fur.diffuse.contents = c.blended(withFraction: 0.12, of: .white) ?? c
         for m in [leather, trim, handleLeather, flapTrim] { m.diffuse.contents = c }
         let inside = (c.blended(withFraction: 0.5, of: NSColor(srgbRed: 0.42, green: 0.38, blue: 0.4, alpha: 1)) ?? c)
             .blended(withFraction: 0.3, of: .black)
@@ -391,6 +450,7 @@ final class BagRig {
         // Handles pivot at their bases: once the flap is off them the front one
         // flops forward and the back one leans back (sprung, see BagPhysics).
         frontArc.simdEulerAngles = [frontHandleTilt, 0, 0]
+        lastFrontTilt = frontHandleTilt
         backArc.simdEulerAngles = [backHandleTilt, 0, 0]
         touret.simdPosition = touretRest + SIMD3(0, 0, 0.02 * mouth)
         touret.simdEulerAngles = [Self.dropTilt * (1 - 0.35 * mouth), 0, 0]

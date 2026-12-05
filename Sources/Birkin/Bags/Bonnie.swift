@@ -21,6 +21,8 @@ import simd
 @MainActor
 final class Bonnie: BagDesign {
     let hangTop: Float = BonnieShape.handleTop
+    /// The left handle ring, at the top corner.
+    var charmMount: CharmMount { CharmMount(position: [-BonnieShape.ringX + 0.03, BonnieShape.ringY - BonnieShape.ringR, 0.07], side: 0, lean: 0.5) }
     let displayScale: Float = 1.18
     let mouthY: Float = 0.47
     let dropStartY: Float = 1.25

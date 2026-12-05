@@ -45,6 +45,8 @@ enum Snapshot {
             for (name, yaw, open) in views {
                 let rig = BagRig(style: style)
                 rig.apply(leather: leather, texture: texture, hardware: .gold)
+                rig.setCharm(Charm.with(id: env["BIRKIN_CHARM"]))
+                rig.poseCharm(angle: 0, roll: 0, dust: 1)
                 rig.pivot.simdOrientation = simd_quatf(angle: yaw, axis: [0, 1, 0])
                 rig.pose(open: open, dropAngle: BagRig.dropTarget(open: open), lockAngle: 0, clocheAngle: 0, roll: 0)
                 let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)

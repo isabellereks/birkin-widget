@@ -147,6 +147,8 @@ protocol BagDesign: AnyObject {
     var mouthY: Float { get }
     /// Height (bag space) dropped files start falling from.
     var dropStartY: Float { get }
+    /// Where a keychain clips on.
+    var charmMount: CharmMount { get }
     func build(_ kit: BagKit)
     func pose(_ pose: BagPose)
 }

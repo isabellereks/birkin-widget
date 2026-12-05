@@ -26,6 +26,8 @@ final class ClassicFlap: BagDesign {
     nonisolated static let D: Float = 0.217
 
     let hangTop: Float = 1.13
+    /// The left chain grommet, on the gusset.
+    var charmMount: CharmMount { CharmMount(position: [-(Self.W / 2) + 0.03, Body.eyeY + 0.02, 0.125], side: 0, lean: 0.25) }
     let displayScale: Float = 1.2
     let mouthY: Float = 0.4
     let dropStartY: Float = 1.0

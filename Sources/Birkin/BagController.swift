@@ -199,6 +199,22 @@ final class BagController: NSObject {
             }
             .store(in: &cancellables)
 
+        model.$charm
+            .removeDuplicates()
+            .sink { [weak self] charm in
+                guard let self else { return }
+                let first = self.rig.charm == .none && charm != .none && !self.appliedOnce
+                self.rig.setCharm(charm)
+                if !first {
+                    // Clipped on with a little swing.
+                    self.physics.charm.velocity += 3
+                    self.physics.jiggle(0.2)
+                }
+                self.lastAppliedAt = CACurrentMediaTime()
+                self.wake()
+            }
+            .store(in: &cancellables)
+
         model.$style
             .removeDuplicates()
             .dropFirst()
@@ -465,6 +481,7 @@ final class BagController: NSObject {
         let next = BagRig(style: style)
         next.apply(leather: model.leather, tint: model.tint, texture: model.texture,
                    hardware: model.hardware, stitching: model.stitching)
+        next.setCharm(model.charm)
         rig = next
         sceneView.scene = next.scene
         sceneView.pointOfView = next.camera
@@ -765,6 +782,7 @@ final class BagController: NSObject {
         rig.bag.simdScale = SIMD3(grow * (1 + squash * 0.5), grow * (1 - squash), grow * (1 + squash * 0.5)) * rig.baseScale
 
         rig.setDust(Float(physics.dust.x), cordAngle: Float(physics.cloche.angle), roll: roll)
+        rig.poseCharm(angle: Float(physics.charm.angle), roll: roll, dust: Float(physics.dust.x))
         rig.pose(open: Float(min(1, max(0, physics.flap.x))),
                  dropAngle: Float(physics.drop.x),
                  lockAngle: Float(physics.lock.angle),

@@ -12,6 +12,8 @@ import simd
 @MainActor
 final class LadyDior: BagDesign {
     let hangTop: Float = LDShape.handleTop + 0.018
+    /// The front-left handle ring (the bag's own charms hang on the right).
+    var charmMount: CharmMount { CharmMount(position: [-LDShape.ringX, LDShape.ringY - 0.012, LDShape.ringZ(open: 0) + 0.006], side: 0, lean: 0.3) }
     let displayScale: Float = 1.22
     let mouthY: Float = 0.56
     let dropStartY: Float = 1.25

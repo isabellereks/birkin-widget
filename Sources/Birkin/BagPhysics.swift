@@ -71,6 +71,8 @@ struct BagPhysics {
     private var lastTurn = -10.0
     var lock = Pendulum()
     var cloche = Pendulum()
+    /// The keychain charm, on its own short chain.
+    var charm = Pendulum()
     var squash = Spring()
     var flap = Spring()
     var hover = Spring()
@@ -112,7 +114,7 @@ struct BagPhysics {
 
     var isSettled: Bool {
         !dragging && !isMoving
-            && swing.isResting && lock.isResting && cloche.isResting
+            && swing.isResting && lock.isResting && cloche.isResting && charm.isResting
             && abs(remainder(yaw.x - yawHome, 2 * .pi)) < 1e-3 && abs(yaw.v) < 4e-3
             && pitch.isResting(at: pitchHome)
             && squash.isResting(at: 0) && hop.isResting(at: 0)
@@ -202,6 +204,13 @@ struct BagPhysics {
                       damping: 3.8, drag: 0.6, dt: h)
             cloche.step(length: 82 * scale, gravity: Self.gravity, pivotAccel: pivotAccel(radius: 64),
                         damping: 2.6, drag: 0.4, dt: h)
+            // The charm is light on a short chain: quick and lively.
+            charm.step(length: 64 * scale, gravity: Self.gravity, pivotAccel: pivotAccel(radius: 62),
+                       damping: 2.2, drag: 0.5, dt: h)
+            if abs(charm.angle) > 0.9 {
+                let over = charm.angle - copysign(0.9, charm.angle)
+                charm.velocity -= (over * 180 + charm.velocity * 8) * h
+            }
             // They also swing out from the bag when it lurches, never into it.
             lockLift.v += (-accel.dy * 0.00005 + abs(swing.velocity) * 0.25) * h
             clocheLift.v += (-accel.dy * 0.00008 + abs(swing.velocity) * 0.35) * h
@@ -272,6 +281,7 @@ struct BagPhysics {
         backHandle.v -= 1.0 * strength
         lock.velocity += 2.2 * strength
         cloche.velocity -= 1.6 * strength
+        charm.velocity += 2.8 * strength
         lockLift.v += 1.2 * strength
         clocheLift.v += 1.8 * strength
     }

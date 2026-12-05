@@ -82,6 +82,19 @@ struct StudioView: View {
                 .padding(.horizontal, 4)
                 .transition(.opacity)
             }
+            LazyVGrid(columns: grid(Charm.allCases.count), spacing: 0) {
+                ForEach(Charm.allCases) { charm in
+                    Enamel(selected: charm == model.charm) {
+                        ZStack {
+                            Circle().fill(.white.opacity(0.55))
+                            CharmGlyph(charm: charm, color: Color(nsColor: model.bagColor))
+                                .padding(5)
+                        }
+                    }
+                    .onTapGesture { select { model.charm = charm } }
+                    .help(charm.name)
+                }
+            }
         }
     }
 
@@ -744,5 +757,62 @@ struct BagGlyph: Shape {
         let c = CGPoint(x: top.x, y: 2 * top.y - (a.y + b.y) / 2)
         arc.addQuadCurve(to: b, control: c)
         return arc.strokedPath(StrokeStyle(lineWidth: width, lineCap: .round))
+    }
+}
+
+/// Tiny drawing of each keychain for the picker.
+struct CharmGlyph: View {
+    let charm: Charm
+    let color: Color
+
+    var body: some View {
+        Canvas { ctx, size in
+            let w = size.width, h = size.height
+            func dot(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat, _ c: Color) {
+                ctx.fill(Path(ellipseIn: CGRect(x: x * w - r, y: y * h - r, width: r * 2, height: r * 2)), with: .color(c))
+            }
+            func eyes(_ y: CGFloat, _ spread: CGFloat) {
+                dot(0.5 - spread, y, 1.1, .black.opacity(0.85))
+                dot(0.5 + spread, y, 1.1, .black.opacity(0.85))
+            }
+            let ink = Color.black.opacity(0.18)
+            switch charm {
+            case .none:
+                var slash = Path()
+                slash.move(to: CGPoint(x: 0.25 * w, y: 0.75 * h))
+                slash.addLine(to: CGPoint(x: 0.75 * w, y: 0.25 * h))
+                ctx.stroke(slash, with: .color(.secondary), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+            case .mochi:
+                let body = Path(ellipseIn: CGRect(x: 0.14 * w, y: 0.34 * h, width: 0.72 * w, height: 0.52 * h))
+                ctx.fill(body, with: .color(Color(white: 0.97)))
+                ctx.stroke(body, with: .color(ink), lineWidth: 0.5)
+                dot(0.52, 0.28, 2.2, Color(red: 0.45, green: 0.72, blue: 0.36))
+                eyes(0.58, 0.12)
+                dot(0.3, 0.66, 1.4, Color(red: 0.98, green: 0.62, blue: 0.66))
+                dot(0.7, 0.66, 1.4, Color(red: 0.98, green: 0.62, blue: 0.66))
+            case .frog:
+                let green = Color(red: 0.42, green: 0.68, blue: 0.38)
+                ctx.fill(Path(ellipseIn: CGRect(x: 0.12 * w, y: 0.38 * h, width: 0.76 * w, height: 0.48 * h)), with: .color(green))
+                dot(0.32, 0.36, 3.2, green)
+                dot(0.68, 0.36, 3.2, green)
+                dot(0.32, 0.36, 2.0, .white)
+                dot(0.68, 0.36, 2.0, .white)
+                eyes(0.37, 0.18)
+            case .cloud:
+                let puff = Color(red: 0.95, green: 0.96, blue: 1)
+                for (x, y, r) in [(0.3, 0.6, 0.17), (0.48, 0.48, 0.2), (0.68, 0.56, 0.17), (0.5, 0.66, 0.17)] {
+                    let rect = CGRect(x: (x - r) * w, y: (y - r) * h, width: 2 * r * w, height: 2 * r * h)
+                    ctx.fill(Path(ellipseIn: rect), with: .color(puff))
+                    ctx.stroke(Path(ellipseIn: rect), with: .color(ink.opacity(0.6)), lineWidth: 0.4)
+                }
+                eyes(0.58, 0.1)
+            case .pom:
+                for i in 0..<14 {
+                    let a = Double(i) / 14 * 2 * .pi
+                    dot(0.5 + 0.2 * cos(a), 0.55 + 0.2 * sin(a), 3.4, color)
+                }
+                dot(0.5, 0.55, 6.5, color)
+            }
+        }
     }
 }
