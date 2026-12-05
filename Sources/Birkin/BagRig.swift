@@ -195,6 +195,22 @@ final class BagRig {
         syncShapeMaterials()
     }
 
+    /// Compiles shaders for every state the bag can be in (open lining, the
+    /// flap's non-depth-writing pass while it moves) ahead of time, so the
+    /// first click doesn't stall. The caller re-poses the bag afterwards.
+    func warmUp(_ prepare: () -> Void) {
+        let flapMaterials = [flapTrim, flapInterior] + shapeCopies.map(\.copy)
+        for m in flapMaterials { m.writesToDepthBuffer = false }
+        for mesh in blended { mesh.set(0.5, full: 0.5) }
+        var hidden: [SCNNode] = []
+        scene.rootNode.enumerateHierarchy { node, _ in if node.isHidden { hidden.append(node); node.isHidden = false } }
+        prepare()
+        for node in hidden { node.isHidden = true }
+        for m in flapMaterials { m.writesToDepthBuffer = true }
+        for mesh in blended { mesh.set(0, full: 0) }
+        prepare()
+    }
+
     private func paint(_ c: NSColor, stitching: Stitching) {
         for m in [leather, trim, handleLeather, flapTrim] { m.diffuse.contents = c }
         let inside = (c.blended(withFraction: 0.5, of: NSColor(srgbRed: 0.42, green: 0.38, blue: 0.4, alpha: 1)) ?? c)

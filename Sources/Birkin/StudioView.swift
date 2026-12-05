@@ -530,6 +530,29 @@ final class StudioPanelController {
     }
 
     var isOpen: Bool { panel?.isVisible == true }
+    private var cachedSize: CGSize?
+
+    /// Room for everything at once (settings and colour tuner showing).
+    private func fullSize() -> CGSize {
+        if let cachedSize { return cachedSize }
+        let size = NSHostingView(rootView: StudioView(model: model, floating: true, expanded: true, adjusting: true)).fittingSize
+        cachedSize = size
+        return size
+    }
+
+    /// Builds the panel and lays out its content once, off screen.
+    func prewarm() {
+        guard panel == nil else { return }
+        let panel = makePanel()
+        self.panel = panel
+        let size = fullSize()
+        let host = NSHostingView(rootView: StudioView(model: model, floating: true)
+            .frame(width: size.width, height: size.height, alignment: .top))
+        host.wantsLayer = true
+        panel.contentView = host
+        host.layoutSubtreeIfNeeded()
+        host.display()
+    }
 
     func toggle(near bagFrame: NSRect, expanded: Bool = false) {
         isOpen ? close() : open(near: bagFrame, expanded: expanded)
@@ -539,8 +562,7 @@ final class StudioPanelController {
         let panel = self.panel ?? makePanel()
         self.panel = panel
         // Fresh content each time, so it opens collapsed or with settings showing.
-        let sizing = NSHostingView(rootView: StudioView(model: model, floating: true, expanded: true, adjusting: true))
-        let size = sizing.fittingSize
+        let size = fullSize()
         let host = NSHostingView(rootView: StudioView(model: model, floating: true, expanded: expanded)
             .frame(width: size.width, height: size.height, alignment: .top))
         host.wantsLayer = true

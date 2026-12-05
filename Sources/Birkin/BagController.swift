@@ -134,6 +134,7 @@ final class BagController: NSObject {
         super.init()
         configurePanel()
         configureSceneView()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.warmUp() }
         bindModel()
         startPointerTracking()
         model.onBringHere = { [weak self] in self?.bringHere() }
@@ -695,6 +696,14 @@ final class BagController: NSObject {
                  flapFlex: Float(physics.flex.x),
                  lockLift: Float(physics.lockLift.x),
                  clocheLift: Float(physics.clocheLift.x))
+    }
+
+    /// Shaders and the settings panel are built while nobody's looking, so
+    /// the first click and the first double-click are instant.
+    private func warmUp() {
+        rig.warmUp { sceneView.prepare([rig.scene], shouldAbortBlock: nil) }
+        apply()
+        studio.prewarm()
     }
 
     private func saveOrigin() {
