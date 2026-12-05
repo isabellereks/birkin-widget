@@ -787,21 +787,29 @@ final class BagRig {
         stitch.materials = [thread]
         bellNode.addChildNode(SCNNode(geometry: stitch))
 
-        // The padlock key, its round bow tucked in the clochette, blade below.
-        let blade = SCNCylinder(radius: 0.0045, height: 0.085)
-        blade.materials = [metal]
-        let bladeNode = SCNNode(geometry: blade)
-        bladeNode.simdPosition = [0, -0.43, 0.03]
-        clochePivot.addChildNode(bladeNode)
-        let collar = SCNCylinder(radius: 0.008, height: 0.008)
-        collar.materials = [metal]
-        let collarNode = SCNNode(geometry: collar)
-        collarNode.simdPosition = [0, -0.392, 0.03]
-        clochePivot.addChildNode(collarNode)
-        for (dy, w) in [(Float(-0.456), Float(0.016)), (-0.466, 0.011)] {
-            let tooth = box(CGFloat(w), 0.007, 0.004, chamfer: 0.0015, material: metal)
-            tooth.simdPosition = [0.006 + w / 2, dy, 0.03]
-            clochePivot.addChildNode(tooth)
+        // The padlock key: a flat, chunky gold key. Its round bow tucks into
+        // the base of the clochette; a broad flat blade with a stepped bit below.
+        let key = SCNNode()
+        key.simdPosition = [0, -0.398, 0.03]
+        key.simdEulerAngles = [0, 0, 0.06]
+        key.simdScale = [1.45, 1.45, 1.45]
+        clochePivot.addChildNode(key)
+        let bow = SCNCylinder(radius: 0.017, height: 0.005)
+        bow.radialSegmentCount = 32
+        bow.materials = [metal]
+        let bowNode = SCNNode(geometry: bow)
+        bowNode.simdEulerAngles = [.pi / 2, 0, 0]
+        key.addChildNode(bowNode)
+        let neck = box(0.016, 0.012, 0.005, chamfer: 0.002, material: metal)
+        neck.simdPosition = [0, -0.018, 0]
+        key.addChildNode(neck)
+        let blade = box(0.011, 0.05, 0.0045, chamfer: 0.0018, material: metal)
+        blade.simdPosition = [0, -0.047, 0]
+        key.addChildNode(blade)
+        for (dy, w) in [(Float(-0.058), Float(0.012)), (-0.068, 0.008)] {
+            let tooth = box(CGFloat(w), 0.007, 0.0045, chamfer: 0.0015, material: metal)
+            tooth.simdPosition = [0.0055 + w / 2, dy, 0]
+            key.addChildNode(tooth)
         }
     }
 
