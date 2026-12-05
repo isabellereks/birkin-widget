@@ -51,8 +51,13 @@ enum Textures {
             height = valueNoise(size: size, cells: 32, seed: 12)
             strength = 0.3
         case .croc:
-            height = porosusScales(size: size, seed: 3)
+            // Porosus: smaller, tighter scales, each with a follicle pore.
+            height = reptileScales(size: size, seed: 3, rows: 7, pores: true)
             strength = 6.4
+        case .alligator:
+            // Mississippiensis: larger, irregular polygonal tiles, no pores.
+            height = reptileScales(size: size, seed: 11, rows: 5, pores: false)
+            strength = 6.8
         case .ostrich:
             height = add(
                 worleyPebbles(size: size, cells: 104, seed: 17, crease: 1.6, dome: 0.15, warp: 0.4),
@@ -94,7 +99,7 @@ enum Textures {
         _ = normalMap(for: texture)
         let h = heightCache[texture] ?? []
         let lo = h.min() ?? 0, hi = h.max() ?? 1
-        let depth: Float = texture == .croc ? 0.5 : (texture == .box || texture == .swift ? 0.06 : 0.16)
+        let depth: Float = texture == .croc || texture == .alligator ? 0.5 : (texture == .box || texture == .swift ? 0.06 : 0.16)
         var px = [UInt8](repeating: 255, count: h.count * 4)
         for i in h.indices {
             let t = (h[i] - lo) / max(1e-5, hi - lo)
@@ -252,6 +257,84 @@ enum Textures {
                 let pore = 2.0 * Double(size) / 256
                 if pd < pore { v -= 0.18 * (1 - pd / pore) }
                 v += Double(wrinkle[i]) * 0.04
+                h[i] = Float(v)
+            }
+        }
+        return h
+    }
+
+    /// Reptile belly scales: rows of irregular, roughly rectangular tiles of
+    /// very different widths (some split in two), as a tileable Voronoi with a
+    /// squarish metric. Each tile is a soft flat-topped dome between narrow
+    /// creases, with fine wrinkles and, for crocodile, a follicle pore.
+    private static func reptileScales(size: Int, seed: UInt64, rows: Int, pores: Bool) -> [Float] {
+        var rng = SplitMix(seed)
+        let S = Double(size)
+        var heights = (0..<rows).map { _ in 0.7 + rng.unit() * 0.6 }
+        let total = heights.reduce(0, +)
+        heights = heights.map { $0 / total * S }
+        var points: [SIMD2<Double>] = []
+        var pore: [SIMD2<Double>] = []
+        var y0 = 0.0
+        for rh in heights {
+            var x = rng.unit() * rh
+            let start = x
+            while x < start + S - rh * 0.5 {
+                let w = rh * (0.55 + rng.unit() * 1.1)
+                let cy = y0 + rh * (0.5 + (rng.unit() - 0.5) * 0.3)
+                if w > rh * 1.25 && rng.unit() < 0.55 {
+                    // A wide tile split into two unequal ones.
+                    let split = 0.35 + rng.unit() * 0.3
+                    points.append([x + w * split * 0.5, cy + (rng.unit() - 0.5) * rh * 0.15])
+                    points.append([x + w * (split + (1 - split) * 0.5), cy + (rng.unit() - 0.5) * rh * 0.15])
+                } else {
+                    points.append([x + w * 0.5 + (rng.unit() - 0.5) * w * 0.15, cy])
+                }
+                x += w
+            }
+            y0 += rh
+        }
+        for _ in points { pore.append([(rng.unit() - 0.5) * 0.4, 0.15 + rng.unit() * 0.2]) }
+        let pts = points.map { SIMD2<Double>($0.x.truncatingRemainder(dividingBy: S), $0.y) }
+        let warpA = valueNoise(size: size, cells: 6, seed: seed &+ 5)
+        let warpB = valueNoise(size: size, cells: 6, seed: seed &+ 9)
+        let wrinkle = valueNoise(size: size, cells: 64, seed: seed &+ 3)
+        let fine = valueNoise(size: size, cells: 160, seed: seed &+ 13)
+        let crease = 3.2 * S / 256
+        let avgRow = S / Double(rows)
+        var h = [Float](repeating: 0, count: size * size)
+        func metric(_ d: SIMD2<Double>) -> Double {
+            let ax = abs(d.x), ay = abs(d.y)
+            return pow(pow(ax, 3) + pow(ay * 1.15, 3), 1.0 / 3)
+        }
+        for y in 0..<size {
+            for xi in 0..<size {
+                let i = y * size + xi
+                let p = SIMD2<Double>(Double(xi) + (Double(warpA[i]) - 0.5) * 10,
+                                      Double(y) + (Double(warpB[i]) - 0.5) * 10)
+                var f1 = Double.infinity, f2 = Double.infinity, best = 0
+                for (k, q) in pts.enumerated() {
+                    var d = p - q
+                    d.x -= S * (d.x / S).rounded()
+                    d.y -= S * (d.y / S).rounded()
+                    if abs(d.y) > avgRow * 2.2 { continue }
+                    let m = metric(d)
+                    if m < f1 { f2 = f1; f1 = m; best = k } else if m < f2 { f2 = m }
+                }
+                let edge = (f2 - f1) * 0.5
+                let rise = min(1, edge / crease).squareRoot()
+                let top = 1 - min(1, f1 / (avgRow * 0.7)) * 0.18
+                var v = rise * (0.8 + 0.2 * top)
+                if pores {
+                    var d = p - pts[best]
+                    d.x -= S * (d.x / S).rounded()
+                    d.y -= S * (d.y / S).rounded()
+                    let target = SIMD2<Double>(pore[best].x * avgRow, pore[best].y * avgRow)
+                    let pd = simd_length(d - target)
+                    let r = 1.8 * S / 256
+                    if pd < r { v -= 0.2 * (1 - pd / r) }
+                }
+                v += Double(wrinkle[i]) * 0.05 + Double(fine[i]) * 0.025
                 h[i] = Float(v)
             }
         }

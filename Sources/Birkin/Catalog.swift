@@ -50,7 +50,7 @@ struct Leather: Identifiable, Hashable {
 
 /// Leather finish. Each has its own procedural grain and sheen.
 enum LeatherTexture: String, CaseIterable, Identifiable {
-    case togo, epsom, clemence, swift, chevre, box, croc, ostrich
+    case togo, epsom, clemence, swift, chevre, box, croc, alligator, ostrich
 
     var id: String { rawValue }
 
@@ -63,6 +63,7 @@ enum LeatherTexture: String, CaseIterable, Identifiable {
         case .chevre: "Chèvre"
         case .box: "Box"
         case .croc: "Porosus"
+        case .alligator: "Alligator"
         case .ostrich: "Ostrich"
         }
     }
@@ -76,6 +77,7 @@ enum LeatherTexture: String, CaseIterable, Identifiable {
         case .chevre: "Goatskin"
         case .box: "Glazed"
         case .croc: "Shiny crocodile"
+        case .alligator: "Matte alligator"
         case .ostrich: "Quill bumps"
         }
     }
@@ -89,6 +91,7 @@ enum LeatherTexture: String, CaseIterable, Identifiable {
         case .chevre: 0.66
         case .box: 0.36
         case .croc: 0.3
+        case .alligator: 0.6
         case .ostrich: 0.74
         }
     }
@@ -97,6 +100,7 @@ enum LeatherTexture: String, CaseIterable, Identifiable {
         switch self {
         case .box: 0.5
         case .croc: 0.55
+        case .alligator: 0.08
         case .swift: 0.08
         default: 0
         }
@@ -111,6 +115,7 @@ enum LeatherTexture: String, CaseIterable, Identifiable {
         case .chevre: 0.4
         case .box: 0.04
         case .croc: 0.75
+        case .alligator: 0.8
         case .ostrich: 0.45
         }
     }
@@ -118,7 +123,8 @@ enum LeatherTexture: String, CaseIterable, Identifiable {
     /// Texture repeats per scene unit.
     var tiling: CGFloat {
         switch self {
-        case .croc: 2.3
+        case .croc: 2.6
+        case .alligator: 1.9
         case .ostrich: 2.2
         case .clemence: 4.5
         default: 8

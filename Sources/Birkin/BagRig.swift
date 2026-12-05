@@ -269,12 +269,12 @@ final class BagRig {
         // counter-rotate to keep hanging down.)
         lockPivot.simdPosition = lockRest - Self.frontArcOrigin
         lockPivot.simdOrientation = simd_quatf(angle: clocheRestTilt - lockLift - frontHandleTilt, axis: [1, 0, 0])
-            * simd_quatf(angle: lockAngle - roll + 0.13, axis: [0, 0, 1])  // straps splay into a V
+            * simd_quatf(angle: lockAngle - roll + 0.06, axis: [0, 0, 1])
 
         // The clochette rests on the flap; once the flap lifts it hangs free.
         clochePivot.simdPosition = clocheRest - Self.frontArcOrigin
         clochePivot.simdOrientation = simd_quatf(angle: clocheRestTilt - clocheLift - frontHandleTilt, axis: [1, 0, 0])
-            * simd_quatf(angle: clocheAngle - roll - 0.1, axis: [0, 0, 1])
+            * simd_quatf(angle: clocheAngle - roll - 0.03, axis: [0, 0, 1])
     }
 
     private func mirror(_ src: SCNMaterial, into dst: SCNMaterial) {
@@ -389,7 +389,7 @@ final class BagRig {
     }
 
     private static func pinch(_ y: Float) -> Float {
-        0.135 * min(1, max(0, (y - 0.12) / (0.733 - 0.12)))
+        0.05 * min(1, max(0, (y - 0.12) / (0.733 - 0.12)))
     }
 
     /// Soft, handled leather: the gussets belly out low and fold in diagonal
@@ -405,20 +405,25 @@ final class BagRig {
         if sideness > 0 {
             let zf = min(1, abs(p.z) / hd)
             let middle = 1 - zf * zf
-            // Belly: the lower gusset sags outward like the real thing.
-            let belly = 0.016 * sin(min(1, y / 0.62) * .pi) * (1 - smoothstep(0.35, 0.62, y) * 0.6) * middle
-            // Diagonal creases fanning from the fold toward the corners.
-            let s = y * 1.0 + abs(p.z) * 1.7
-            let creases = pow(max(0, cos(s * 30 + 0.7)), 4) * 0.011 * smoothstep(0.12, 0.4, y)
-                + pow(max(0, cos(s * 19 + 2.1)), 6) * 0.007
-            q.x += (p.x > 0 ? 1 : -1) * sideness * edge * (belly - creases * middle)
+            // Belly: the lower gusset sags outward.
+            let belly = 0.012 * sin(min(1, y / 0.62) * .pi) * (1 - smoothstep(0.35, 0.62, y) * 0.6) * middle
+            // The pleat: a narrow inward fold down the middle of the gusset,
+            // deepest at the top and dying out toward the base, with a soft
+            // ridge either side of it.
+            let az = abs(p.z)
+            let rise = smoothstep(0.18, 0.7, y)
+            let pleat = 0.034 * rise * exp(-az * az / (0.026 * 0.026))
+            let ridge = 0.006 * rise * exp(-pow((az - 0.05) / 0.03, 2))
+            let creases = pleat - ridge
+            q.x += (p.x > 0 ? 1 : -1) * sideness * edge * (belly - creases)
         }
         let panel = 1 - sideness
         if panel > 0 {
-            // Shallow dents and a couple of soft horizontal creases.
-            let dents = sin(p.x * 11 + y * 4 + 1.3) * sin(y * 9 + p.x * 3) * 0.006
-            let crease = pow(max(0, cos(y * 22 + p.x * 5 + 0.4)), 8) * 0.005
-            q.z += (p.z > 0 ? 1 : -1) * panel * edge * (dents - crease) * (1 - smoothstep(0.85, 0.98, abs(p.x) / hw))
+            // Two broad, shallow dents where the leather has relaxed.
+            let u = p.x / hw
+            let d1 = exp(-(pow((u - 0.35) / 0.3, 2) + pow((y - 0.3) / 0.12, 2))) * 0.004
+            let d2 = exp(-(pow((u + 0.4) / 0.25, 2) + pow((y - 0.42) / 0.09, 2))) * 0.003
+            q.z -= (p.z > 0 ? 1 : -1) * panel * edge * (d1 + d2) * (1 - smoothstep(0.85, 0.98, abs(u)))
         }
         return q
     }
@@ -449,9 +454,9 @@ final class BagRig {
 
     private func buildBody() {
         let body = BlendedMesh(
-            Mesh.bagBodyMesh(Self.closedSections, segments: 128, inset: 0.022, liningFrom: 0.42, relief: Self.relief),
-            Mesh.bagBodyMesh(Self.openSections, segments: 128, inset: 0.022, liningFrom: 0.42, relief: Self.relief),
-            full: Mesh.bagBodyMesh(Self.fullSections, segments: 128, inset: 0.022, liningFrom: 0.42, relief: Self.relief),
+            Mesh.bagBodyMesh(Self.closedSections, segments: 192, inset: 0.022, liningFrom: 0.42, relief: Self.relief),
+            Mesh.bagBodyMesh(Self.openSections, segments: 192, inset: 0.022, liningFrom: 0.42, relief: Self.relief),
+            full: Mesh.bagBodyMesh(Self.fullSections, segments: 192, inset: 0.022, liningFrom: 0.42, relief: Self.relief),
             materials: [leather, interior])
         bag.addChildNode(body.node)
         blended.append(body)
@@ -549,8 +554,8 @@ final class BagRig {
                 loopAxis = axis
                 // Straps hang from the front of the band, one each side.
                 // Strap tops start inside the band, so they come straight out of it.
-                clocheRest = loopCentre + SIMD3(-0.008, 0.006, -0.006)
-                lockRest = loopCentre + SIMD3(0.01, 0.006, -0.006)
+                clocheRest = loopCentre + SIMD3(-0.02, 0.006, -0.006)
+                lockRest = loopCentre + SIMD3(0.024, 0.006, -0.006)
             }
             let handle = Mesh.tube(path, radius: 0.023, sides: 20)
             handle.materials = [handleLeather]
@@ -770,33 +775,32 @@ final class BagRig {
     private func buildSideBands() {
         let y: Float = 0.608
         let w = Self.width(y) / 2, d = Self.depth(y) / 2, pinch = Self.pinch(y)
-        func surface(_ z: Float) -> Float {
+        func surface(_ z: Float, flat: Bool = false) -> Float {
             let zf = min(0.999, abs(z) / d)
             let round = pow(1 - pow(zf, 14), 1.0 / 14)
             let fold = pow(max(0, 1 - zf * zf), 1.5)
-            return w * round * (1 - pinch * fold)
+            return w * round * (1 - (flat ? 0 : pinch) * fold)
         }
         for side: Float in [-1, 1] {
-            for sz: Float in [-1, 1] {
-                // From just round the corner to a slit in the gusset; the strap
-                // sinks into the slit at its far end.
-                let z0 = d - 0.006, z1 = d * 0.42
-                var outer: [SIMD3<Float>] = [], inner: [SIMD3<Float>] = []
-                let n = 24
-                for i in 0...n {
-                    let t = Float(i) / Float(n)
-                    let z = z0 + (z1 - z0) * t
-                    let sink = 1 - smoothstep(0.8, 1, t)
-                    let x = surface(z)
-                    outer.append([side * (x + 0.009 + 0.004 * sink), y, sz * z])
-                    inner.append([side * (x + 0.004), y, sz * z])
-                }
-                let strap = Self.ribbon(outer: outer, inner: inner, height: 0.052, outward: [side, 0, 0])
-                strap.materials = [trim]
-                bag.addChildNode(SCNNode(geometry: strap))
-                let slit = box(0.0012, 0.058, 0.003, chamfer: 0.0005, material: slot)
-                slit.simdPosition = [side * (surface(z1) + 0.0095), y, sz * z1]
-                bag.addChildNode(slit)
+            // One strap right across the side, from the front strap's corner
+            // wrap to the back corner, bridging straight over the pleat.
+            var outer: [SIMD3<Float>] = [], inner: [SIMD3<Float>] = []
+            let n = 48
+            for i in 0...n {
+                let z = (d + 0.004) * (1 - 2 * Float(i) / Float(n))
+                let x = surface(min(abs(z), d - 0.001), flat: true)
+                outer.append([side * (x + 0.013), y, z])
+                inner.append([side * (x + 0.006), y, z])
+            }
+            let strap = Self.ribbon(outer: outer, inner: inner, height: 0.056, outward: [side, 0, 0])
+            strap.materials = [trim]
+            bag.addChildNode(SCNNode(geometry: strap))
+            for dy: Float in [-0.021, 0.021] {
+                let path = outer.map { $0 + SIMD3<Float>(side * 0.0008, dy, 0) }
+                let stitch = Mesh.stitches(along: path, normals: Array(repeating: [side, 0, 0], count: path.count),
+                                           spacing: 0.011, length: 0.0075)
+                stitch.materials = [thread]
+                bag.addChildNode(SCNNode(geometry: stitch))
             }
         }
     }
@@ -866,9 +870,20 @@ final class BagRig {
         // Cadenas: a small padlock with a tall shackle, hanging on a leather
         // loop from the front handle beside the clochette.
         frontArc.addChildNode(lockPivot)
-        let loop = box(0.011, 0.246, 0.004, chamfer: 0.0018, material: trim)
-        loop.simdPosition = [0, -0.123, 0.03]
-        lockPivot.addChildNode(loop)
+        // A narrow leather loop: two layers, the back one a touch shorter,
+        // folded round the shackle at the bottom.
+        for (dz, len) in [(Float(0.0045), Float(0.284)), (Float(-0.0005), Float(0.284))] {
+            let layer = box(0.01, CGFloat(len), 0.0032, chamfer: 0.0015, material: trim)
+            layer.simdPosition = [0, -len / 2, 0.03 + dz]
+            lockPivot.addChildNode(layer)
+        }
+        let fold = SCNCylinder(radius: 0.0045, height: 0.01)
+        fold.radialSegmentCount = 16
+        fold.materials = [trim]
+        let foldNode = SCNNode(geometry: fold)
+        foldNode.simdPosition = [0, -0.284, 0.032]
+        foldNode.simdEulerAngles = [0, 0, .pi / 2]
+        lockPivot.addChildNode(foldNode)
         // Tall U shackle, then a tall block body with a band of horizontal
         // ridges across the middle; the keyhole is underneath, out of sight.
         var shacklePath: [SIMD3<Float>] = []
@@ -922,9 +937,13 @@ final class BagRig {
     private func buildClochette() {
         frontArc.addChildNode(clochePivot)
         addHandleLoop(at: loopCentre)
-        let strap = box(0.02, 0.22, 0.004, chamfer: 0.0018, material: trim)
-        strap.simdPosition = [0, -0.11, 0.03]
-        clochePivot.addChildNode(strap)
+        // Doubled strap, its two layers parting slightly where they enter the bell.
+        for (dz, tilt) in [(Float(0.004), Float(-0.012)), (Float(-0.0015), Float(0.01))] {
+            let layer = box(0.018, 0.23, 0.0032, chamfer: 0.0015, material: trim)
+            layer.simdPosition = [0, -0.115, 0.03 + dz]
+            layer.simdEulerAngles = [tilt, 0, 0]
+            clochePivot.addChildNode(layer)
+        }
 
         let bell = Mesh.loft([
             .init(y: -0.078, w: 0.1, d: 0.034, n: 4.5),

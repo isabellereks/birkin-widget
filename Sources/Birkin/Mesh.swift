@@ -119,7 +119,9 @@ enum Mesh {
             let target = Float(c) / Float(segments) * perimeter
             while j < dense - 1 && lengths[j + 1] < target { j += 1 }
             let f = min(1, max(0, (target - lengths[j]) / max(1e-6, lengths[j + 1] - lengths[j])))
-            out.append((pts[j] + (pts[j + 1] - pts[j]) * f, target))
+            // Texture runs from the middle of the front panel, so folds in the
+            // gussets don't shear it.
+            out.append((pts[j] + (pts[j + 1] - pts[j]) * f, target - lengths[dense / 4]))
         }
         return out
     }
@@ -128,6 +130,22 @@ enum Mesh {
     /// Element 0 is the outside leather, element 1 the inside.
     /// Built from the same parameters every time, so closed and open shapes
     /// share topology and can be blended with a morpher.
+    /// Texture U laid flat on each face (across the front and back, straight
+    /// back along the sides) and blended through the rounded corners, so a
+    /// tapering gusset doesn't shear the grain. Continuous all the way round
+    /// except at the ring's own seam (side centre, x > 0, z = 0).
+    static func panelU(x: Float, z: Float, halfWidth: Float) -> Float {
+        let D: Float = 0.3, W: Float = 0.5
+        let front = D + W - x
+        let back = 3 * D + 2 * W + x + W
+        let panel = z >= 0 ? front : back
+        let side: Float
+        if x >= 0 { side = z >= 0 ? z : 4 * D + 4 * W + z } else { side = 2 * D + 2 * W - z }
+        let t = min(1, max(0, (abs(x) / max(1e-4, halfWidth) - 0.8) / 0.17))
+        let w = t * t * (3 - 2 * t)
+        return panel + (side - panel) * w
+    }
+
     static func bagBodyMesh(_ sections: [Section], segments: Int, inset: Float, liningFrom: Float,
                             relief: ((SIMD3<Float>) -> SIMD3<Float>)? = nil) -> RawMesh {
         let cols = segments + 1
@@ -137,9 +155,9 @@ enum Mesh {
         func addRings(_ list: [Section]) -> Int {
             let start = pos.count
             for s in list {
-                for (p, u) in ring(s, segments: segments) {
+                for (p, _) in ring(s, segments: segments) {
                     pos.append([p.x, s.y, p.y])
-                    uv.append([u, s.y])
+                    uv.append([panelU(x: p.x, z: p.y, halfWidth: s.w / 2), s.y])
                 }
             }
             return start
