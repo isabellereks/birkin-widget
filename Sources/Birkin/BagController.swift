@@ -557,7 +557,7 @@ final class BagController: NSObject {
             let node = rig.makeIcon(model.icon(for: item))
             let start = SIMD3<Float>(
                 (Float(rng.unit()) - 0.5) * 0.08,
-                1.38 + Float(min(i, 3)) * 0.26,
+                1.2 + Float(min(i, 3)) * 0.17,
                 0.0
             )
             node.simdPosition = start
@@ -589,8 +589,9 @@ final class BagController: NSObject {
             let y = f.start.y + (bottom - f.start.y) * u * u
             let sway = 0.025 * sin(f.phase + u * 9) * (1 - u)
             f.node.simdPosition = [f.start.x * (1 - u) + sway, y, f.start.z]
-            f.node.simdEulerAngles = [0, 0, 0.14 * sin(f.phase + u * 7) * (1 - u)]
-            f.node.opacity = 1
+            f.node.simdEulerAngles = [0, 0, 0.1 * sin(f.phase + u * 7) * (1 - u)]
+            f.node.simdScale = SIMD3(repeating: 1 - 0.3 * u * u)
+            f.node.opacity = CGFloat(min(1, 1.6 * (1 - u)) * 0.95 + 0.05)
             if t >= 1 {
                 f.node.removeFromParentNode()
                 physics.jiggle(0.3)

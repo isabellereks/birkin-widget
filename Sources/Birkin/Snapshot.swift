@@ -23,7 +23,7 @@ enum Snapshot {
             let rig = BagRig()
             rig.apply(leather: Leather.with(id: id), texture: texture, hardware: hardware)
             rig.pivot.simdOrientation = simd_quatf(angle: Float(swing), axis: [0, 0, 1])
-                * simd_quatf(angle: -1.45, axis: [0, 1, 0])
+                * simd_quatf(angle: 0.08, axis: [0, 1, 0])
             if swing > 0 {
                 rig.pivot.simdOrientation = simd_quatf(angle: 1.3, axis: [0, 1, 0])
             }

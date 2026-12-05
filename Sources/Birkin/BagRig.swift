@@ -718,18 +718,18 @@ final class BagRig {
         for i in 0...24 {
             let t = Float(i) / 24
             let ang = Float.pi * t
-            shacklePath.append([0.021 * cos(ang), -0.278 + 0.021 * sin(ang), 0.03])
+            shacklePath.append([0.017 * cos(ang), -0.29 + 0.017 * sin(ang), 0.03])
         }
-        shacklePath.insert([0.021, -0.31, 0.03], at: 0)
-        shacklePath.append([-0.021, -0.31, 0.03])
-        let shackle = Mesh.tube(shacklePath, radius: 0.0055, sides: 12)
+        shacklePath.insert([0.017, -0.318, 0.03], at: 0)
+        shacklePath.append([-0.017, -0.318, 0.03])
+        let shackle = Mesh.tube(shacklePath, radius: 0.0068, sides: 14)
         shackle.materials = [metal]
         lockPivot.addChildNode(SCNNode(geometry: shackle))
-        let lockBody = box(0.062, 0.076, 0.026, chamfer: 0.011, material: metal)
-        lockBody.simdPosition = [0, -0.347, 0.03]
+        let lockBody = box(0.064, 0.066, 0.025, chamfer: 0.009, material: metal)
+        lockBody.simdPosition = [0, -0.348, 0.03]
         lockPivot.addChildNode(lockBody)
         let keyhole = box(0.005, 0.012, 0.002, chamfer: 0.001, material: slot)
-        keyhole.simdPosition = [0, -0.355, 0.0435]
+        keyhole.simdPosition = [0, -0.352, 0.0428]
         lockPivot.addChildNode(keyhole)
     }
 
@@ -764,20 +764,20 @@ final class BagRig {
     private func buildClochette() {
         frontArc.addChildNode(clochePivot)
         addHandleLoop(at: loopCentre)
-        let strap = box(0.018, 0.22, 0.006, chamfer: 0.003, material: trim)
+        let strap = box(0.024, 0.22, 0.006, chamfer: 0.003, material: trim)
         strap.simdPosition = [0, -0.11, 0.03]
         clochePivot.addChildNode(strap)
 
         let bell = Mesh.loft([
-            .init(y: -0.09, w: 0.094, d: 0.034, n: 3.5),
-            .init(y: -0.083, w: 0.104, d: 0.04, n: 3.5),
-            .init(y: -0.072, w: 0.1, d: 0.038, n: 3.5),
-            .init(y: -0.05, w: 0.084, d: 0.034, n: 3.5),
-            .init(y: 0.0, w: 0.072, d: 0.03, n: 3.5),
-            .init(y: 0.04, w: 0.064, d: 0.028, n: 3.2),
-            .init(y: 0.068, w: 0.052, d: 0.024, n: 2.8),
-            .init(y: 0.084, w: 0.032, d: 0.018, n: 2.4),
-            .init(y: 0.092, w: 0.01, d: 0.008, n: 2),
+            .init(y: -0.078, w: 0.1, d: 0.034, n: 4.5),
+            .init(y: -0.071, w: 0.106, d: 0.04, n: 4.5),
+            .init(y: -0.055, w: 0.098, d: 0.038, n: 5),
+            .init(y: -0.03, w: 0.082, d: 0.034, n: 6),
+            .init(y: 0.03, w: 0.073, d: 0.031, n: 6),
+            .init(y: 0.062, w: 0.071, d: 0.03, n: 6),
+            .init(y: 0.075, w: 0.064, d: 0.027, n: 5),
+            .init(y: 0.083, w: 0.048, d: 0.021, n: 4),
+            .init(y: 0.087, w: 0.022, d: 0.01, n: 3),
         ], segments: 32, uvScale: 1)
         bell.materials = [leather, leather]
         let bellNode = SCNNode(geometry: bell)
@@ -790,28 +790,34 @@ final class BagRig {
         stitch.materials = [thread]
         bellNode.addChildNode(SCNNode(geometry: stitch))
 
-        // The padlock key: a flat, chunky gold key. Its round bow tucks into
-        // the base of the clochette; a broad flat blade with a stepped bit below.
+        // The padlock key: its round bow sits inside the clochette; below it
+        // show the flat gold shoulders, a broad blade and a stepped bit.
         let key = SCNNode()
-        key.simdPosition = [0, -0.398, 0.03]
-        key.simdEulerAngles = [0, 0, 0.06]
-        key.simdScale = [1.45, 1.45, 1.45]
+        key.simdPosition = [0, -0.384, 0.03]
+        key.simdEulerAngles = [0, 0, 0.05]
+        key.simdScale = [1.35, 1.35, 1.35]
         clochePivot.addChildNode(key)
-        let bow = SCNCylinder(radius: 0.017, height: 0.005)
+        let bow = SCNCylinder(radius: 0.02, height: 0.006)
         bow.radialSegmentCount = 32
         bow.materials = [metal]
         let bowNode = SCNNode(geometry: bow)
         bowNode.simdEulerAngles = [.pi / 2, 0, 0]
+        bowNode.simdPosition = [0, 0.024, 0]
         key.addChildNode(bowNode)
-        let neck = box(0.016, 0.012, 0.005, chamfer: 0.002, material: metal)
-        neck.simdPosition = [0, -0.018, 0]
-        key.addChildNode(neck)
-        let blade = box(0.011, 0.05, 0.0045, chamfer: 0.0018, material: metal)
-        blade.simdPosition = [0, -0.047, 0]
+        let shoulders = SCNCylinder(radius: 0.016, height: 0.007)
+        shoulders.radialSegmentCount = 32
+        shoulders.materials = [metal]
+        let shouldersNode = SCNNode(geometry: shoulders)
+        shouldersNode.simdEulerAngles = [.pi / 2, 0, 0]
+        shouldersNode.simdScale = [1.35, 1, 0.75]
+        shouldersNode.simdPosition = [0, -0.006, 0]
+        key.addChildNode(shouldersNode)
+        let blade = box(0.016, 0.07, 0.006, chamfer: 0.0025, material: metal)
+        blade.simdPosition = [0, -0.042, 0]
         key.addChildNode(blade)
-        for (dy, w) in [(Float(-0.058), Float(0.012)), (-0.068, 0.008)] {
-            let tooth = box(CGFloat(w), 0.007, 0.0045, chamfer: 0.0015, material: metal)
-            tooth.simdPosition = [0.0055 + w / 2, dy, 0]
+        for (dy, w) in [(Float(-0.068), Float(0.016)), (-0.08, 0.011)] {
+            let tooth = box(CGFloat(w), 0.009, 0.006, chamfer: 0.002, material: metal)
+            tooth.simdPosition = [0.008 + w / 2, dy, 0]
             key.addChildNode(tooth)
         }
     }
@@ -946,7 +952,7 @@ final class BagRig {
     // MARK: - Falling files
 
     func makeIcon(_ image: NSImage) -> SCNNode {
-        let plane = SCNPlane(width: 0.32, height: 0.32)
+        let plane = SCNPlane(width: 0.2, height: 0.2)
         let material = SCNMaterial()
         // Ask for the icon's high-resolution version so it stays sharp in 3D.
         var rect = NSRect(x: 0, y: 0, width: 512, height: 512)
@@ -961,10 +967,14 @@ final class BagRig {
         material.diffuse.minificationFilter = .linear
         material.diffuse.magnificationFilter = .linear
         material.diffuse.mipFilter = .linear
-        material.lightingModel = .constant
+        // Lit softly by the scene so the files sit in it rather than glow.
+        material.lightingModel = .lambert
+        material.emission.contents = NSColor(white: 0.35, alpha: 1)
+        material.transparency = 0.9
         material.isDoubleSided = true
         plane.materials = [material]
         let node = SCNNode(geometry: plane)
+        node.castsShadow = false
         node.categoryBitMask = Self.iconMask
         icons.addChildNode(node)
         return node
