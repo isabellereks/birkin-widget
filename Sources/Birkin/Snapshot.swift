@@ -17,7 +17,7 @@ enum Snapshot {
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 
         let dustFrames: [Float] = [0, 0.35]
-        let looks: [(String, LeatherTexture, Hardware, Double, Float)] = [("rose-sakura", .togo, .gold, 0, 0)]
+        let looks: [(String, LeatherTexture, Hardware, Double, Float)] = [("rose-sakura", .togo, .gold, 0, 0), ("craie", .togo, .gold, 0, 1), ("etoupe", .togo, .gold, 0, 1)]
         _ = dustFrames
         for (id, texture, hardware, swing, flap) in looks {
             let rig = BagRig()
@@ -28,7 +28,7 @@ enum Snapshot {
                 rig.pivot.simdOrientation = simd_quatf(angle: 1.3, axis: [0, 1, 0])
             }
             if id == "etoupe" {
-                rig.pivot.simdOrientation = simd_quatf(angle: -1.0, axis: [0, 1, 0])
+                rig.pivot.simdOrientation = simd_quatf(angle: 3.0, axis: [0, 1, 0])
             }
             if id == "bleu-jean" {
                 rig.pivot.simdOrientation = simd_quatf(angle: 1.45, axis: [0, 1, 0])
@@ -38,7 +38,7 @@ enum Snapshot {
             rig.pose(open: flap, dropAngle: BagRig.dropTarget(open: flap), lockAngle: 0, clocheAngle: 0, roll: Float(swing),
                      frontHandleTilt: Float(p.frontHandleTarget), backHandleTilt: Float(p.backHandleTarget),
                      full: id == "etoupe" ? 1 : 0)
-            if id == "craie" { rig.setDust(flap); rig.pose(open: 0, dropAngle: BagRig.dropTilt, lockAngle: 0, clocheAngle: 0, roll: 0) }
+            if id == "craie" { rig.pivot.simdOrientation = simd_quatf(angle: -1.4, axis: [0, 1, 0]) }
             if flap == 1 {
                 let icon = NSWorkspace.shared.icon(for: .pdf)
                 for (y, x) in [(Float(1.05), Float(0.02)), (0.62, -0.01)] {

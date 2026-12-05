@@ -87,9 +87,11 @@ final class BagRig {
     private let touretRest = SIMD3<Float>(0, 0.618, 0.149)
     /// Both hang from one leather loop round the handle leg: the clochette
     /// from its left side, the padlock from its right, side by side.
-    private let loopCentre = SIMD3<Float>(-0.165, 0.78, 0.114)
-    private let clocheRest = SIMD3<Float>(-0.2, 0.772, 0.118)
-    private let lockRest = SIMD3<Float>(-0.128, 0.772, 0.118)
+    /// Set from the actual handle shape, so the strap really wraps the handle.
+    private var loopCentre = SIMD3<Float>(-0.165, 0.8, 0.114)
+    private var loopAxis = SIMD3<Float>(0, 1, 0)
+    private var clocheRest = SIMD3<Float>(-0.177, 0.79, 0.11)
+    private var lockRest = SIMD3<Float>(-0.152, 0.79, 0.11)
     /// Both rest against the sloped front panel (open or closed), so they lean out.
     private let clocheRestTilt: Float = -0.3
 
@@ -202,7 +204,7 @@ final class BagRig {
         let panelTilt = Self.dropTilt * (1 - 0.35 * mouth)
         // Ride on the front panel as it moves forward; once the flap is out from
         // under them they come down only as far as the panel's surface.
-        sangleFrame.simdPosition = sangleRest + SIMD3(0, 0, 0.035 * mouth - 0.008 * settle)
+        sangleFrame.simdPosition = sangleRest + SIMD3(0, 0, 0.02 * mouth - 0.008 * settle)
         sangleFrame.simdEulerAngles = [panelTilt, 0, 0]
         // 2. Each sangle tip lifts straight off the bar, swings aside, and
         //    comes to rest flat beside the touret.
@@ -226,19 +228,19 @@ final class BagRig {
         flapInterior.writesToDepthBuffer = !passing
 
         // 3. The flap rolls back; its front hangs and swings from the crease.
-        flapHinge.simdPosition = hingeRest + SIMD3(0, 0, -0.055 * mouth)
+        flapHinge.simdPosition = hingeRest + SIMD3(0, 0, -0.03 * mouth)
         flapHinge.simdEulerAngles = [Self.lidAngle(open: a) + flapFlex * (1 - lift), 0, 0]
         dropHinge.simdEulerAngles = [dropAngle, 0, 0]
 
         // 4. The gussets unfold and the panels part, taking the handles with them.
         for mesh in blended { mesh.set(mouth, full: full) }
-        frontHandle.simdPosition = [0, 0, 0.055 * mouth]
-        backHandle.simdPosition = [0, 0, -0.055 * mouth]
+        frontHandle.simdPosition = [0, 0, 0.03 * mouth]
+        backHandle.simdPosition = [0, 0, -0.03 * mouth]
         // Handles pivot at their bases: once the flap is off them the front one
         // flops forward and the back one leans back (sprung, see BagPhysics).
         frontArc.simdEulerAngles = [frontHandleTilt, 0, 0]
         backArc.simdEulerAngles = [backHandleTilt, 0, 0]
-        touret.simdPosition = touretRest + SIMD3(0, 0, 0.035 * mouth)
+        touret.simdPosition = touretRest + SIMD3(0, 0, 0.02 * mouth)
         touret.simdEulerAngles = [Self.dropTilt * (1 - 0.35 * mouth), 0, 0]
 
         // Padlock hangs from the handle beside the clochette, resting on the flap.
@@ -384,7 +386,7 @@ final class BagRig {
     private static let openSections: [Mesh.Section] = closedSections.map { s in
         guard s.y >= 0.42 else { return s }
         let t = (s.y - 0.42) / (0.733 - 0.42)
-        return Mesh.Section(y: s.y, w: s.w + 0.004 * t, d: s.d + 0.11 * t, n: s.n, pinch: s.pinch * 0.45, bulge: s.bulge)
+        return Mesh.Section(y: s.y, w: s.w + 0.004 * t, d: s.d + 0.06 * t, n: s.n, pinch: s.pinch * 0.75, bulge: s.bulge)
     }
 
     private func buildBody() {
@@ -461,14 +463,26 @@ final class BagRig {
             let steps = 40
             for i in 0...steps {
                 let a = Float(i) / Float(steps) * .pi
-                // Tall, slim arch with almost straight legs.
-                // Tall, rounded arch.
+                // Tall, rounded arch. The front handle comes up through the
+                // flap; the back one is stitched to the outside of the back panel.
+                let base: Float = side > 0 ? 0.69 : 0.655
                 let x = 0.167 * spow(cos(a), 0.8)
-                let y = 0.69 + (Self.handleTop - 0.69) * spow(sin(a), 0.58)
+                let y = base + (Self.handleTop - base) * spow(sin(a), 0.58)
                 let z = side > 0
                     ? 0.05 + 0.062 * smoothstep(0.69, 0.715, y) + 0.008 * sin(a)
-                    : -(0.05 + 0.03 * sin(a))
+                    : -(0.112 + 0.024 * (1 - smoothstep(0.655, 0.74, y)) + 0.008 * sin(a))
                 path.append([x, y, z])
+            }
+            if side > 0 {
+                // Where the clochette strap wraps the front handle's left leg.
+                let i = path.indices.filter { path[$0].x < 0 }
+                    .min { abs(path[$0].y - 0.8) < abs(path[$1].y - 0.8) } ?? 0
+                let j = min(path.count - 1, i + 1), k = max(0, i - 1)
+                loopCentre = path[i]
+                loopAxis = simd_normalize(path[k] - path[j])
+                // Straps hang from the front of the band, one each side.
+                clocheRest = loopCentre + SIMD3(-0.024, -0.01, -0.004)
+                lockRest = loopCentre + SIMD3(0.032, -0.012, -0.004)
             }
             let handle = Mesh.tube(path, radius: 0.023, sides: 20)
             handle.materials = [leather]
@@ -477,21 +491,22 @@ final class BagRig {
             // slits on a real Birkin) it passes behind the handles cleanly.
             handleNode.renderingOrder = 20
             let arc = side > 0 ? frontArc : backArc
-            arc.simdPosition = [0, Self.handleBase, side * Self.handleBaseZ]
-            handleNode.simdPosition = [0, -Self.handleBase, -side * Self.handleBaseZ]
+            let pivot: SIMD3<Float> = side > 0 ? [0, Self.handleBase, Self.handleBaseZ] : [0, 0.655, -0.136]
+            arc.simdPosition = pivot
+            handleNode.simdPosition = -pivot
             arc.addChildNode(handleNode)
             node.addChildNode(arc)
 
             for x: Float in [-0.17, 0.17] {
                 let tab = box(0.06, 0.075, 0.01, chamfer: 0.004, material: trim)
-                tab.simdPosition = [x, 0.69, side * 0.073]
+                tab.simdPosition = side > 0 ? [x, 0.69, 0.073] : [x, 0.662, -0.139]
                 node.addChildNode(tab)
                 for dy: Float in [-0.018, 0.018] {
                     let stud = SCNSphere(radius: 0.0075)
                     stud.segmentCount = 12
                     stud.materials = [metal]
                     let s = SCNNode(geometry: stud)
-                    s.simdPosition = [x, 0.69 + dy, side * 0.078]
+                    s.simdPosition = side > 0 ? [x, 0.69 + dy, 0.078] : [x, 0.662 + dy, -0.144]
                     s.simdScale = [1, 1, 0.5]
                     node.addChildNode(s)
                 }
@@ -741,13 +756,13 @@ final class BagRig {
         frontArc.addChildNode(node)
     }
 
+    /// A leather band wrapped snugly round the handle leg.
     private func handleLoop() -> SCNNode {
-        let ring = SCNTorus(ringRadius: 0.034, pipeRadius: 0.006)
-        ring.ringSegmentCount = 28
-        ring.pipeSegmentCount = 8
-        ring.materials = [trim]
-        let node = SCNNode(geometry: ring)
-        node.simdScale = [1, 1, 0.85]
+        let band = SCNTube(innerRadius: 0.0235, outerRadius: 0.0295, height: 0.028)
+        band.radialSegmentCount = 32
+        band.materials = [trim]
+        let node = SCNNode(geometry: band)
+        node.simdOrientation = simd_quatf(from: [0, 1, 0], to: loopAxis.y < 0 ? -loopAxis : loopAxis)
         return node
     }
 
