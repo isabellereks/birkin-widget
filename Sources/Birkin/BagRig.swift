@@ -180,7 +180,7 @@ final class BagRig {
     /// - lockAngle / clocheAngle: world angles of the dangling pieces.
     /// - roll: current swing of the bag, so dangling pieces hang straight down.
     func pose(open a: Float, dropAngle: Float, lockAngle: Float, clocheAngle: Float, roll: Float,
-              frontHandleTilt: Float = 0, backHandleTilt: Float = 0, full: Float = 0) {
+              frontHandleTilt: Float = 0, backHandleTilt: Float = 0, full: Float = 0, flapFlex: Float = 0) {
         let twist = smoothstep(0.0, 0.12, a)
         let lift = smoothstep(0.2, 0.6, a)
         let mouth = smoothstep(0.35, 0.95, a)
@@ -220,7 +220,7 @@ final class BagRig {
 
         // 3. The flap rolls back; its front hangs and swings from the crease.
         flapHinge.simdPosition = hingeRest + SIMD3(0, 0, -0.055 * mouth)
-        flapHinge.simdEulerAngles = [Self.lidAngle(open: a), 0, 0]
+        flapHinge.simdEulerAngles = [Self.lidAngle(open: a) + flapFlex * (1 - lift), 0, 0]
         dropHinge.simdEulerAngles = [dropAngle, 0, 0]
 
         // 4. The gussets unfold and the panels part, taking the handles with them.
@@ -926,9 +926,21 @@ final class BagRig {
     // MARK: - Falling files
 
     func makeIcon(_ image: NSImage) -> SCNNode {
-        let plane = SCNPlane(width: 0.3, height: 0.3)
+        let plane = SCNPlane(width: 0.32, height: 0.32)
         let material = SCNMaterial()
-        material.diffuse.contents = image
+        // Ask for the icon's high-resolution version so it stays sharp in 3D.
+        var rect = NSRect(x: 0, y: 0, width: 512, height: 512)
+        let hiRes = NSImage(size: rect.size)
+        hiRes.addRepresentation(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 512, pixelsHigh: 512,
+                                                 bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                 colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!)
+        hiRes.lockFocus()
+        image.draw(in: rect, from: .zero, operation: .copy, fraction: 1)
+        hiRes.unlockFocus()
+        material.diffuse.contents = hiRes.cgImage(forProposedRect: &rect, context: nil, hints: nil) ?? image
+        material.diffuse.minificationFilter = .linear
+        material.diffuse.magnificationFilter = .linear
+        material.diffuse.mipFilter = .linear
         material.lightingModel = .constant
         material.isDoubleSided = true
         plane.materials = [material]

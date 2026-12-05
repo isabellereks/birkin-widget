@@ -23,10 +23,14 @@ struct Pendulum {
     var velocity: Double = 0
     var acceleration: Double = 0
 
-    mutating func step(length: Double, gravity: Double, pivotAccel a: CGVector, damping: Double, dt: Double) {
-        acceleration = -((gravity + a.dy) / length) * sin(angle)
+    /// - rest: angle it hangs at when still (non-zero when held off-centre).
+    /// - drag: quadratic air drag, so big swings lose energy faster than small ones.
+    mutating func step(length: Double, gravity: Double, pivotAccel a: CGVector, damping: Double,
+                       rest: Double = 0, drag: Double = 0, dt: Double) {
+        acceleration = -((gravity + a.dy) / length) * sin(angle - rest)
             - (a.dx / length) * cos(angle)
             - damping * velocity
+            - drag * velocity * abs(velocity)
         velocity += acceleration * dt
         angle += velocity * dt
     }
@@ -74,6 +78,10 @@ struct BagPhysics {
     /// Dust bag: 0 wrapped, 1 off.
     var dust = Spring(x: 1)
     var dustTarget = 1.0
+    /// Angle the bag hangs at while held off-centre (set from the grab point).
+    var grabTilt = 0.0
+    /// Small give in the closed flap when the bag is jerked.
+    var flex = Spring()
     /// How stuffed the bag is, 0…1 (grows with what's inside).
     var fullness = Spring()
     var fullnessTarget = 0.0
@@ -103,7 +111,7 @@ struct BagPhysics {
             && squash.isResting(at: 0) && hop.isResting(at: 0)
             && flap.isResting(at: flapTarget) && hover.isResting(at: hovering ? 1 : 0)
             && drop.isResting(at: dropTarget) && dust.isResting(at: dustTarget)
-            && fullness.isResting(at: fullnessTarget)
+            && fullness.isResting(at: fullnessTarget) && flex.isResting(at: 0)
             && frontHandle.isResting(at: frontHandleTarget) && backHandle.isResting(at: backHandleTarget)
     }
 
@@ -114,6 +122,11 @@ struct BagPhysics {
         let speed = hypot(filteredVelocity.dx, filteredVelocity.dy)
         let k = speed > maxSpeed ? maxSpeed / speed : 1
         velocity = CGVector(dx: filteredVelocity.dx * k, dy: filteredVelocity.dy * k)
+        // A sideways throw sets it spinning on its handles.
+        if abs(velocity.dx) > 400 {
+            lastTurn = time
+            yaw.v += velocity.dx * 0.0006
+        }
     }
 
     mutating func step(_ dt: Double) {
@@ -154,7 +167,10 @@ struct BagPhysics {
         let h = dt / Double(substeps)
         let length = 115 * scale
         for _ in 0..<substeps {
-            swing.step(length: length, gravity: Self.gravity, pivotAccel: accel, damping: 2.3, dt: h)
+            swing.step(length: length, gravity: Self.gravity, pivotAccel: accel, damping: 1.6,
+                       rest: dragging ? grabTilt : 0, drag: 0.9, dt: h)
+            // Leather flap flexes a little when the bag is jerked up or down.
+            flex.step(to: max(-0.1, min(0.1, -accel.dy * 0.000012)), k: 140, c: 8, dt: h)
             // Soft stop so a wild throw can't flip the bag over.
             if abs(swing.angle) > 0.95 {
                 swing.velocity -= (swing.angle - copysign(0.95, swing.angle)) * 60 * h
@@ -188,6 +204,8 @@ struct BagPhysics {
             // While being turned, the bag spins freely; once let go it holds
             // wherever it ended up.
             let turning = time - lastTurn < 0.35 || abs(yaw.v) > 0.8
+            // The bag twists a little on its handles as it swings.
+            yaw.v += 0.06 * swing.acceleration * h
             if turning {
                 yaw.v -= yaw.v * 2.2 * h
                 yawHome = yaw.x

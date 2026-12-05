@@ -417,6 +417,9 @@ final class BagController: NSObject {
         }
         let mouse = NSEvent.mouseLocation
         grabOffset = CGPoint(x: mouse.x - physics.origin.x, y: mouse.y - physics.origin.y)
+        // Held off-centre, the bag hangs tilted from where you grabbed it.
+        let offCentre = Double(grabOffset.x - panel.frame.width / 2)
+        physics.grabTilt = max(-0.5, min(0.5, -atan(offCentre / (150 * physics.scale)) * 0.8))
         mouseDownAt = mouse
         mouseDownTime = CACurrentMediaTime()
         draggedFar = false
@@ -676,7 +679,8 @@ final class BagController: NSObject {
                  roll: roll,
                  frontHandleTilt: Float(physics.frontHandle.x),
                  backHandleTilt: Float(physics.backHandle.x),
-                 full: Float(max(0, physics.fullness.x)))
+                 full: Float(max(0, physics.fullness.x)),
+                 flapFlex: Float(physics.flex.x))
     }
 
     private func saveOrigin() {

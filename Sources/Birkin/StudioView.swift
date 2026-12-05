@@ -131,16 +131,14 @@ struct StudioView: View {
             row("Stay above windows") { Toggle("", isOn: $model.alwaysOnTop).labelsHidden() }
             row("Open at login") { Toggle("", isOn: $model.launchAtLogin).labelsHidden() }
             UpdateRow(updater: model.updater)
-            Rectangle().fill(.primary.opacity(0.1)).frame(height: 0.5).padding(.vertical, 8)
-            HStack(spacing: 14) {
-                Button("Bring Here") { model.onBringHere?() }
-                Button("Empty Bag") { model.takeOutAll() }
+            HStack(spacing: 12) {
+                GlassIconButton(symbol: "location.fill", help: "Bring the bag here") { model.onBringHere?() }
+                GlassIconButton(symbol: "tray.and.arrow.up.fill", help: "Take everything out") { model.takeOutAll() }
                     .disabled(model.items.isEmpty)
                 Spacer()
-                Button("Quit") { NSApp.terminate(nil) }
+                GlassIconButton(symbol: "power", help: "Quit") { NSApp.terminate(nil) }
             }
-            .buttonStyle(.borderless)
-            .font(.system(size: 12))
+            .padding(.top, 10)
         }
         .toggleStyle(.switch)
         .controlSize(.mini)
@@ -197,6 +195,31 @@ struct LiquidGlass: View {
             .overlay(shape.inset(by: 1).strokeBorder(.black.opacity(0.06), lineWidth: 0.5))
             .shadow(color: .black.opacity(shadow ? 0.16 : 0), radius: 22, y: 10)
             .shadow(color: .black.opacity(shadow ? 0.06 : 0), radius: 2, y: 1)
+    }
+}
+
+/// Round glass button with an SF Symbol, like Control Center's controls.
+private struct GlassIconButton: View {
+    let symbol: String
+    let help: String
+    let action: () -> Void
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.primary.opacity(enabled ? 0.8 : 0.3))
+                .frame(width: 34, height: 34)
+                .background(LiquidGlass(cornerRadius: 17, shadow: false))
+                .scaleEffect(hovering && enabled ? 1.06 : 1)
+                .animation(.spring(response: 0.25, dampingFraction: 0.7), value: hovering)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(help)
     }
 }
 
