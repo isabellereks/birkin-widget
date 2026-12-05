@@ -116,6 +116,7 @@ final class BagRig {
         buildSideBands()
         buildDustBag()
         remapLeatherUVs()
+        collectShapeFixes()
         bag.enumerateHierarchy { node, _ in node.categoryBitMask = Self.hitMask }
         bag.addChildNode(icons)
         bag.addChildNode(makeContactShadow())
@@ -182,6 +183,40 @@ final class BagRig {
         flapInterior.ambientOcclusion.contentsTransform = SCNMatrix4MakeScale(liningTiling, liningTiling, 1)
         flapInterior.roughness.contents = NSNumber(value: 0.8)
         flapInterior.clearCoat.contents = NSNumber(value: 0)
+        syncShapeMaterials()
+    }
+
+    /// Extruded shapes (flap, tabs) stretch the whole texture over their
+    /// bounding box and aren't tessellated until drawn, so instead each gets
+    /// its own copy of the leather scaled to its real size.
+    private var shapeFixes: [(node: SCNNode, originals: [SCNMaterial], size: SIMD2<Float>)] = []
+    private var shapeCopies: [(original: SCNMaterial, copy: SCNMaterial)] = []
+
+    private func collectShapeFixes() {
+        let leatherish: [SCNMaterial] = [leather, trim, flapTrim, flapInterior]
+        bag.enumerateHierarchy { node, _ in
+            guard let shape = node.geometry as? SCNShape,
+                  shape.materials.contains(where: { m in leatherish.contains { $0 === m } }),
+                  let path = shape.path else { return }
+            let b = path.bounds
+            shapeFixes.append((node, shape.materials, [Float(max(b.width, 0.001)), Float(max(b.height, 0.001))]))
+        }
+    }
+
+    private func syncShapeMaterials() {
+        shapeCopies.removeAll()
+        for fix in shapeFixes {
+            fix.node.geometry?.materials = fix.originals.map { original in
+                guard let copy = original.copy() as? SCNMaterial else { return original }
+                // Matched by eye to the body's grain size.
+                let scale = SCNMatrix4MakeScale(CGFloat(fix.size.x) * 2.5, CGFloat(fix.size.y) * 2.5, 1)
+                for prop in [copy.diffuse, copy.normal, copy.roughness, copy.ambientOcclusion] {
+                    prop.contentsTransform = SCNMatrix4Mult(scale, prop.contentsTransform)
+                }
+                shapeCopies.append((original, copy))
+                return copy
+            }
+        }
     }
 
     // MARK: - Pose
@@ -249,8 +284,13 @@ final class BagRig {
         // While the flap is moving it doesn't write depth, so the handles
         // (drawn after it) stay in front instead of being sliced through.
         let passing = a > 0.02 && a < 0.98
-        flapTrim.writesToDepthBuffer = !passing
-        flapInterior.writesToDepthBuffer = !passing
+        if flapTrim.writesToDepthBuffer == passing {
+            flapTrim.writesToDepthBuffer = !passing
+            flapInterior.writesToDepthBuffer = !passing
+            for pair in shapeCopies where pair.original === flapTrim || pair.original === flapInterior {
+                pair.copy.writesToDepthBuffer = !passing
+            }
+        }
 
         // 3. The flap rolls back; its front hangs and swings from the crease.
         flapHinge.simdPosition = hingeRest + SIMD3(0, 0, -0.03 * mouth)
