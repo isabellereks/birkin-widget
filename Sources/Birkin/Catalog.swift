@@ -1,6 +1,24 @@
 import AppKit
 
 /// A Birkin colourway. Names follow Hermès colour names.
+/// A personal adjustment of a colour: hue turned a little either way, and
+/// how vivid it is.
+struct Tint: Equatable {
+    var hue = 0.0        // -0.5...0.5 of the colour wheel
+    var intensity = 1.0  // 0 (grey)...1.6 (extra vivid)
+    static let none = Tint()
+
+    func apply(to color: NSColor) -> NSColor {
+        guard self != .none, let c = color.usingColorSpace(.sRGB) else { return color }
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        c.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+        var nh = h + CGFloat(hue)
+        nh -= floor(nh)
+        let ns = min(1, s * CGFloat(intensity))
+        return NSColor(colorSpace: .sRGB, hue: nh, saturation: ns, brightness: b, alpha: a)
+    }
+}
+
 struct Leather: Identifiable, Hashable {
     let id: String
     let name: String
@@ -114,7 +132,7 @@ enum LeatherTexture: String, CaseIterable, Identifiable {
         case .swift: 0.12
         case .chevre: 0.4
         case .box: 0.04
-        case .croc: 0.75
+        case .croc: 0.55
         case .alligator: 0.8
         case .ostrich: 0.45
         }

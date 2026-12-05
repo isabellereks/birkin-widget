@@ -178,9 +178,11 @@ final class BagController: NSObject {
     }
 
     private func bindModel() {
-        Publishers.CombineLatest4(model.$leather, model.$texture, model.$hardware, model.$stitching)
-            .sink { [weak self] leather, texture, hardware, stitching in
-                self?.rig.apply(leather: leather, texture: texture, hardware: hardware, stitching: stitching)
+        Publishers.CombineLatest(Publishers.CombineLatest4(model.$leather, model.$texture, model.$hardware, model.$stitching),
+                                 model.$tint)
+            .sink { [weak self] values, tint in
+                let (leather, texture, hardware, stitching) = values
+                self?.rig.apply(leather: leather, tint: tint, texture: texture, hardware: hardware, stitching: stitching)
                 self?.physics.jiggle(0.4)
                 self?.wake()
             }

@@ -17,7 +17,7 @@ enum Snapshot {
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 
         let dustFrames: [Float] = [0, 0.35]
-        let looks: [(String, LeatherTexture, Hardware, Double, Float)] = [("craie", .togo, .gold, 0, 0), ("etoupe", .togo, .gold, 0, 0), ("rose-sakura", .alligator, .palladium, 0, 0), ("vert-amande", .croc, .gold, 0, 0)]
+        let looks: [(String, LeatherTexture, Hardware, Double, Float)] = [("craie", .togo, .gold, 0, 0), ("etoupe", .togo, .gold, 0, 0), ("rose-sakura", .alligator, .palladium, 0, 0), ("rose-shocking", .croc, .gold, 0, 0)]
         _ = dustFrames
         for (id, texture, hardware, swing, flap) in looks {
             let rig = BagRig()

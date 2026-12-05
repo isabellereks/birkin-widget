@@ -24,6 +24,9 @@ import simd
 /// Opening goes in the real order: twist the touret, slip the sangles off,
 /// fold the flap back over the back handle, then the gussets unfold and the
 /// mouth widens.
+/// The leather colour after the owner's tint.
+struct TintedLeather { let color: NSColor }
+
 @MainActor
 final class BagRig {
     static let hitMask = 1 << 1
@@ -111,7 +114,9 @@ final class BagRig {
         buildHardware()
         buildClochette()
         buildSideBands()
+        buildPleatFolds()
         buildDustBag()
+        remapLeatherUVs()
         bag.enumerateHierarchy { node, _ in node.categoryBitMask = Self.hitMask }
         bag.addChildNode(icons)
         bag.addChildNode(makeContactShadow())
@@ -121,7 +126,8 @@ final class BagRig {
 
     // MARK: - Appearance
 
-    func apply(leather color: Leather, texture: LeatherTexture, hardware: Hardware, stitching: Stitching = .toneOnTone) {
+    func apply(leather base: Leather, tint: Tint = .none, texture: LeatherTexture, hardware: Hardware, stitching: Stitching = .toneOnTone) {
+        let color = TintedLeather(color: tint.apply(to: base.color))
         let normal = Textures.normalMap(for: texture)
         for (material, tiling) in [(leather, texture.tiling), (trim, texture.tiling * 0.3)] {
             material.diffuse.contents = color.color
@@ -388,7 +394,7 @@ final class BagRig {
         0.533 - (0.533 - 0.15) * min(1, max(0, y / 0.733))
     }
 
-    private static func pinch(_ y: Float) -> Float {
+    nonisolated private static func pinch(_ y: Float) -> Float {
         0.05 * min(1, max(0, (y - 0.12) / (0.733 - 0.12)))
     }
 
@@ -412,8 +418,9 @@ final class BagRig {
             // ridge either side of it.
             let az = abs(p.z)
             let rise = smoothstep(0.18, 0.7, y)
-            let pleat = 0.034 * rise * exp(-az * az / (0.026 * 0.026))
-            let ridge = 0.006 * rise * exp(-pow((az - 0.05) / 0.03, 2))
+            // Shallow flat-bottomed channel between two crisp fold lines.
+            let pleat = 0.011 * rise * (1 - smoothstep(0.02, 0.034, az))
+            let ridge = 0.0035 * rise * exp(-pow((az - 0.037) / 0.009, 2))
             let creases = pleat - ridge
             q.x += (p.x > 0 ? 1 : -1) * sideness * edge * (belly - creases)
         }
@@ -454,9 +461,9 @@ final class BagRig {
 
     private func buildBody() {
         let body = BlendedMesh(
-            Mesh.bagBodyMesh(Self.closedSections, segments: 192, inset: 0.022, liningFrom: 0.42, relief: Self.relief),
-            Mesh.bagBodyMesh(Self.openSections, segments: 192, inset: 0.022, liningFrom: 0.42, relief: Self.relief),
-            full: Mesh.bagBodyMesh(Self.fullSections, segments: 192, inset: 0.022, liningFrom: 0.42, relief: Self.relief),
+            Mesh.bagBodyMesh(Self.closedSections, segments: 256, inset: 0.022, liningFrom: 0.42, relief: Self.relief),
+            Mesh.bagBodyMesh(Self.openSections, segments: 256, inset: 0.022, liningFrom: 0.42, relief: Self.relief),
+            full: Mesh.bagBodyMesh(Self.fullSections, segments: 256, inset: 0.022, liningFrom: 0.42, relief: Self.relief),
             materials: [leather, interior])
         bag.addChildNode(body.node)
         blended.append(body)
@@ -803,6 +810,79 @@ final class BagRig {
                 bag.addChildNode(SCNNode(geometry: stitch))
             }
         }
+    }
+
+    /// The pleat's two folded edges: thin rolls of leather running down from
+    /// the top, sinking into the side as the pleat dies out.
+    private func buildPleatFolds() {
+        for side: Float in [-1, 1] {
+            for sz: Float in [-1, 1] {
+                var path: [SIMD3<Float>] = []
+                let z = sz * 0.035
+                for i in 0...30 {
+                    let t = Float(i) / 30
+                    let y = 0.715 - t * 0.42
+                    let w = Self.width(y) / 2, d = Self.depth(y) / 2
+                    let zf = min(0.999, abs(z) / d)
+                    let round = pow(1 - pow(zf, 14), 1.0 / 14)
+                    let fold = pow(max(0, 1 - zf * zf), 1.5)
+                    let base = Self.relief([side * w * round * (1 - Self.pinch(y) * fold), y, z])
+                    let sink = 0.004 * smoothstep(0.55, 1, t)
+                    path.append(base + SIMD3<Float>(side * (0.0015 - sink), 0, 0))
+                }
+                let roll = Mesh.tube(path, radius: 0.0032, sides: 8)
+                roll.materials = [leather]
+                bag.addChildNode(SCNNode(geometry: roll))
+            }
+        }
+    }
+
+    /// SceneKit's boxes and extruded shapes squeeze the whole texture onto
+    /// every face, so a long strap gets its grain stretched. Re-map every
+    /// leather part flat in bag space (picking the plane each face is most
+    /// facing), so the grain is the same real size everywhere.
+    private func remapLeatherUVs() {
+        let leatherish: Set<ObjectIdentifier> = [leather, trim, flapTrim, flapInterior].map(ObjectIdentifier.init)
+            .reduce(into: []) { $0.insert($1) }
+        bag.enumerateHierarchy { node, _ in
+            guard let g = node.geometry,
+                  g is SCNBox || g is SCNShape || g is SCNTube || g is SCNCylinder,
+                  g.materials.contains(where: { leatherish.contains(ObjectIdentifier($0)) }),
+                  let vs = g.sources(for: .vertex).first,
+                  let ns = g.sources(for: .normal).first else { return }
+            let pos = Self.floats3(vs), nrm = Self.floats3(ns)
+            guard pos.count == nrm.count, !pos.isEmpty else { return }
+            let toBag = simd_mul(simd_inverse(bag.simdWorldTransform), node.simdWorldTransform)
+            var uv: [SIMD2<Float>] = []
+            uv.reserveCapacity(pos.count)
+            for i in pos.indices {
+                let p4 = toBag * SIMD4<Float>(pos[i], 1)
+                let n4 = toBag * SIMD4<Float>(nrm[i], 0)
+                let p = SIMD3<Float>(p4.x, p4.y, p4.z), n = simd_abs(SIMD3<Float>(n4.x, n4.y, n4.z))
+                if n.x >= n.y && n.x >= n.z { uv.append([p.z, -p.y]) }
+                else if n.y >= n.z { uv.append([p.x, p.z]) }
+                else { uv.append([p.x, -p.y]) }
+            }
+            let uvSource = SCNGeometrySource(textureCoordinates: uv.map { CGPoint(x: CGFloat($0.x), y: CGFloat($0.y)) })
+            let copy = SCNGeometry(sources: [vs, ns, uvSource], elements: g.elements)
+            copy.materials = g.materials
+            node.geometry = copy
+        }
+    }
+
+    private static func floats3(_ s: SCNGeometrySource) -> [SIMD3<Float>] {
+        guard s.usesFloatComponents, s.bytesPerComponent == 4, s.componentsPerVector >= 3 else { return [] }
+        var out: [SIMD3<Float>] = []
+        out.reserveCapacity(s.vectorCount)
+        s.data.withUnsafeBytes { raw in
+            for i in 0..<s.vectorCount {
+                let o = s.dataOffset + i * s.dataStride
+                out.append([raw.load(fromByteOffset: o, as: Float.self),
+                            raw.load(fromByteOffset: o + 4, as: Float.self),
+                            raw.load(fromByteOffset: o + 8, as: Float.self)])
+            }
+        }
+        return out
     }
 
     /// A flat strap following a curve: an outer face, edges and an inner face.

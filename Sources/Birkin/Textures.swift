@@ -300,7 +300,7 @@ enum Textures {
         let warpB = valueNoise(size: size, cells: 6, seed: seed &+ 9)
         let wrinkle = valueNoise(size: size, cells: 64, seed: seed &+ 3)
         let fine = valueNoise(size: size, cells: 160, seed: seed &+ 13)
-        let crease = 3.2 * S / 256
+        let crease = (pores ? 2.2 : 2.8) * S / 256
         let avgRow = S / Double(rows)
         var h = [Float](repeating: 0, count: size * size)
         func metric(_ d: SIMD2<Double>) -> Double {
@@ -323,8 +323,8 @@ enum Textures {
                 }
                 let edge = (f2 - f1) * 0.5
                 let rise = min(1, edge / crease).squareRoot()
-                let top = 1 - min(1, f1 / (avgRow * 0.7)) * 0.18
-                var v = rise * (0.8 + 0.2 * top)
+                let top = 1 - min(1, f1 / (avgRow * 0.7)) * 0.1
+                var v = rise * (0.88 + 0.12 * top)
                 if pores {
                     var d = p - pts[best]
                     d.x -= S * (d.x / S).rounded()

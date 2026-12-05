@@ -18,6 +18,7 @@ macOS 14 or later. It updates itself from then on.
 - **Scroll** or use the **arrow keys** to turn it
 - **Pinch** or ⌥-scroll to resize
 - **Double-click** or **right-click** for colours, leathers, hardware and settings
+- **Double-click a colour** to tune its hue and intensity
 
 Files go to `~/Library/Application Support/Birkin/Bag`. "Empty Bag" puts them back.
 

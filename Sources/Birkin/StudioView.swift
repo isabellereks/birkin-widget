@@ -10,11 +10,14 @@ struct StudioView: View {
     /// the menu bar version sits in a popover and always shows settings.
     var floating = true
     @State private var showMore: Bool
+    /// Double-click a colour to tune its hue and intensity.
+    @State private var adjusting: Bool
 
-    init(model: BagModel, floating: Bool = true, expanded: Bool = false) {
+    init(model: BagModel, floating: Bool = true, expanded: Bool = false, adjusting: Bool = false) {
         self.model = model
         self.floating = floating
         _showMore = State(initialValue: expanded)
+        _adjusting = State(initialValue: adjusting)
     }
 
     var body: some View {
@@ -40,13 +43,26 @@ struct StudioView: View {
     // MARK: Colour & leather
 
     private var colors: some View {
-        LazyVGrid(columns: grid(7), spacing: 12) {
-            ForEach(Leather.all) { leather in
-                Enamel(selected: leather == model.leather) {
-                    Circle().fill(Color(nsColor: leather.color))
+        VStack(spacing: 14) {
+            LazyVGrid(columns: grid(7), spacing: 12) {
+                ForEach(Leather.all) { leather in
+                    Enamel(selected: leather == model.leather) {
+                        Circle().fill(Color(nsColor: leather == model.leather ? model.bagColor : leather.color))
+                    }
+                    .onTapGesture { select { model.leather = leather } }
+                    .simultaneousGesture(TapGesture(count: 2).onEnded {
+                        select {
+                            model.leather = leather
+                            adjusting.toggle()
+                        }
+                    })
+                    .help(leather.name)
                 }
-                .onTapGesture { select { model.leather = leather } }
-                .help(leather.name)
+            }
+            if adjusting {
+                ColorTuner(base: model.leather.color, tint: $model.tint)
+                    .transition(.asymmetric(insertion: .scale(scale: 0.96, anchor: .top).combined(with: .opacity),
+                                            removal: .opacity))
             }
         }
     }
@@ -55,7 +71,7 @@ struct StudioView: View {
         LazyVGrid(columns: grid(LeatherTexture.allCases.count), spacing: 0) {
             ForEach(LeatherTexture.allCases) { texture in
                 Enamel(selected: texture == model.texture) {
-                    Image(nsImage: TexturePreview.image(texture, color: model.leather.color))
+                    Image(nsImage: TexturePreview.image(texture, color: model.bagColor))
                         .resizable()
                         .interpolation(.high)
                         .clipShape(Circle())
@@ -248,6 +264,99 @@ private struct GlassIconButton: View {
 }
 
 /// A glossy enamel swatch. Selected: a hairline gold ring and a soft lift.
+/// Hue and intensity, as two glass capsule sliders whose tracks show the
+/// colours you'd get, plus a reset that appears once you've changed it.
+private struct ColorTuner: View {
+    let base: NSColor
+    @Binding var tint: Tint
+
+    var body: some View {
+        HStack(spacing: 10) {
+            VStack(spacing: 10) {
+                GlassSlider(value: $tint.hue, range: -0.5...0.5, stops: stops { Tint(hue: $0, intensity: tint.intensity) },
+                            thumb: Color(nsColor: tint.apply(to: base)))
+                GlassSlider(value: $tint.intensity, range: 0...1.6, stops: stops(range: 0...1.6) { Tint(hue: tint.hue, intensity: $0) },
+                            thumb: Color(nsColor: tint.apply(to: base)))
+            }
+            Button {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) { tint = .none }
+            } label: {
+                Image(systemName: "arrow.counterclockwise")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 26, height: 26)
+                    .background(Circle().fill(.ultraThinMaterial))
+                    .overlay(Circle().strokeBorder(.white.opacity(0.35), lineWidth: 0.5))
+            }
+            .buttonStyle(.plain)
+            .opacity(tint == .none ? 0 : 1)
+            .scaleEffect(tint == .none ? 0.7 : 1)
+            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: tint == .none)
+            .help("Reset")
+        }
+    }
+
+    private func stops(range: ClosedRange<Double> = -0.5...0.5, _ make: (Double) -> Tint) -> [Color] {
+        (0...12).map { i in
+            let v = range.lowerBound + (range.upperBound - range.lowerBound) * Double(i) / 12
+            return Color(nsColor: make(v).apply(to: base))
+        }
+    }
+}
+
+/// A capsule track filled with its gradient under a glass sheen, and a
+/// floating glass thumb tinted with the current colour.
+private struct GlassSlider: View {
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let stops: [Color]
+    let thumb: Color
+    @State private var dragging = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width, knob: CGFloat = 22
+            let f = (value - range.lowerBound) / (range.upperBound - range.lowerBound)
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(LinearGradient(colors: stops, startPoint: .leading, endPoint: .trailing))
+                    .overlay(Capsule().fill(LinearGradient(colors: [.white.opacity(0.35), .clear, .black.opacity(0.08)],
+                                                           startPoint: .top, endPoint: .bottom)))
+                    .overlay(Capsule().strokeBorder(.white.opacity(0.4), lineWidth: 0.6))
+                    .shadow(color: .black.opacity(0.12), radius: 1.5, y: 0.5)
+                    .frame(height: 10)
+                Circle()
+                    .fill(thumb)
+                    .padding(4)
+                    .background(Circle().fill(.regularMaterial))
+                    .overlay(Circle().strokeBorder(.white.opacity(0.75), lineWidth: 0.6))
+                    .shadow(color: .black.opacity(dragging ? 0.28 : 0.18), radius: dragging ? 6 : 3, y: dragging ? 3 : 1.5)
+                    .frame(width: knob, height: knob)
+                    .scaleEffect(dragging ? 1.15 : 1)
+                    .offset(x: CGFloat(f) * (w - knob))
+                    .animation(.spring(response: 0.25, dampingFraction: 0.7), value: dragging)
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { g in
+                    dragging = true
+                    let t = min(1, max(0, (g.location.x - knob / 2) / (w - knob)))
+                    var v = range.lowerBound + Double(t) * (range.upperBound - range.lowerBound)
+                    // Gentle detent at the original colour.
+                    let home = range.contains(1) && range.lowerBound >= 0 ? 1.0 : 0.0
+                    if abs(v - home) < (range.upperBound - range.lowerBound) * 0.02 {
+                        if abs(value - home) > 1e-9 { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+                        v = home
+                    }
+                    value = v
+                }
+                .onEnded { _ in dragging = false })
+        }
+        .frame(height: 24)
+    }
+}
+
 private struct Enamel<Fill: View>: View {
     let selected: Bool
     @ViewBuilder var fill: Fill
@@ -414,7 +523,7 @@ final class StudioPanelController {
         let panel = self.panel ?? makePanel()
         self.panel = panel
         // Fresh content each time, so it opens collapsed or with settings showing.
-        let sizing = NSHostingView(rootView: StudioView(model: model, floating: true, expanded: true))
+        let sizing = NSHostingView(rootView: StudioView(model: model, floating: true, expanded: true, adjusting: true))
         let size = sizing.fittingSize
         let host = NSHostingView(rootView: StudioView(model: model, floating: true, expanded: expanded)
             .frame(width: size.width, height: size.height, alignment: .top))
