@@ -16,10 +16,8 @@ enum Snapshot {
         let out = URL(fileURLWithPath: dir)
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 
-        let looks: [(String, LeatherTexture, Hardware, Double, Float)] = [
-            ("rose-sakura", .togo, .gold, 0, 0), ("rose-sakura", .togo, .gold, 0, 1),
-
-        ]
+        let dustFrames: [Float] = [0.15, 0.35, 0.55, 0.75, 0.9]
+        let looks: [(String, LeatherTexture, Hardware, Double, Float)] = dustFrames.map { ("craie", .togo, .gold, 0, $0) }
         for (id, texture, hardware, swing, flap) in looks {
             let rig = BagRig()
             rig.apply(leather: Leather.with(id: id), texture: texture, hardware: hardware)
@@ -36,7 +34,7 @@ enum Snapshot {
             rig.pose(open: flap, dropAngle: BagRig.dropTarget(open: flap), lockAngle: 0, clocheAngle: 0, roll: Float(swing),
                      frontHandleTilt: Float(p.frontHandleTarget), backHandleTilt: Float(p.backHandleTarget),
                      full: id == "etoupe" ? 1 : 0)
-            if id == "craie" { rig.setDust(0) }
+            if id == "craie" { rig.setDust(flap); rig.pose(open: 0, dropAngle: BagRig.dropTilt, lockAngle: 0, clocheAngle: 0, roll: 0) }
             if flap == 1 {
                 let icon = NSWorkspace.shared.icon(for: .pdf)
                 for (y, x) in [(Float(1.05), Float(0.02)), (0.62, -0.01)] {

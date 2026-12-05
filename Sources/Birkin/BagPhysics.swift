@@ -203,7 +203,7 @@ struct BagPhysics {
             flap.step(to: flapTarget, k: 22, c: 9.4, dt: h)
             // Leather swings from the crease: underdamped, so it sways and settles.
             drop.step(to: dropTarget, k: 70, c: 5.5, dt: h)
-            dust.step(to: dustTarget, k: 24, c: 9.8, dt: h)
+            dust.step(to: dustTarget, k: 14, c: 7.5, dt: h)
             fullness.step(to: fullnessTarget, k: 30, c: 8, dt: h)
             // Handles are leather: they flop with a little bounce, and get
             // pushed around when the bag lurches or tips.

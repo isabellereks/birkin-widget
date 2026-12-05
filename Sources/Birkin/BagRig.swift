@@ -852,8 +852,8 @@ final class BagRig {
         ]
         // Loosened: the drawstring lets go and the top opens wide.
         let loose: [(Float, Float, Float, Float)] = wrapped.map { y, w, d, g in
-            let t = smoothstep(0.6, 0.9, y)
-            return (y, w + (1.2 - w) * t, d + (0.7 - d) * t, g * (1 - 0.5 * t))
+            let t = smoothstep(0.75, 0.92, y)
+            return (y, w + (0.98 - w) * t, d + (0.5 - d) * t, g * (1 - 0.25 * t))
         }
         func mesh(_ rows: [(Float, Float, Float, Float)]) -> RawMesh {
             Mesh.clothMesh(rows.map { Mesh.Section(y: $0.0, w: $0.1, d: $0.2, n: 4) },
@@ -890,11 +890,16 @@ final class BagRig {
     func setDust(_ u: Float, cordAngle: Float = 0, roll: Float = 0) {
         clochePivot.isHidden = u < 0.7
         lockPivot.isHidden = u < 0.7
-        let loosen = smoothstep(0, 0.35, u)
-        let slide = smoothstep(0.25, 1, u)
+        // Loosen the drawstring, then the cotton slumps down around the bag's
+        // base as it comes out, spreading a little as it crumples, and settles.
+        let loosen = smoothstep(0, 0.3, u)
+        let slump = smoothstep(0.2, 0.8, u)
+        let settle = smoothstep(0.6, 1, u)
         dustCloth?.set(loosen)
-        dustBag.simdPosition = [0, -1.6 * slide * slide, 0]
-        dustBag.opacity = CGFloat(1 - smoothstep(0.75, 1, u))
+        let spread = 1 + 0.14 * slump
+        dustBag.simdScale = [spread, max(0.12, 1 - 0.86 * slump), spread]
+        dustBag.simdPosition = [0, -0.12 * settle, 0]
+        dustBag.opacity = CGFloat(1 - smoothstep(0.7, 1, u))
         dustBag.isHidden = u > 0.995
         for (i, cord) in cords.enumerated() {
             let spread: Float = i == 0 ? -1 : 1
