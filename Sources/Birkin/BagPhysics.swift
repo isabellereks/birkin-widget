@@ -54,6 +54,10 @@ struct BagPhysics {
     var scale = 1.0
 
     private var lastVelocity = CGVector.zero
+    /// While dragging: the pointer's velocity measured from mouse event
+    /// timestamps, not from frame-to-frame jumps (which alias and jitter).
+    var dragVelocity = CGVector.zero
+    private var swingAccel = 0.0
     private(set) var accel = CGVector.zero
     private var filteredVelocity = CGVector.zero
 
@@ -152,8 +156,8 @@ struct BagPhysics {
 
         // Velocity and acceleration of the window, smoothed so mouse jitter
         // doesn't shake the bag.
-        let raw = CGVector(dx: (origin.x - previous.x) / dt, dy: (origin.y - previous.y) / dt)
-        let alpha = 1 - exp(-dt / 0.03)
+        let raw = dragging ? dragVelocity : CGVector(dx: (origin.x - previous.x) / dt, dy: (origin.y - previous.y) / dt)
+        let alpha = 1 - exp(-dt / 0.04)
         filteredVelocity.dx += (raw.dx - filteredVelocity.dx) * alpha
         filteredVelocity.dy += (raw.dy - filteredVelocity.dy) * alpha
         let current = dragging ? filteredVelocity : velocity
@@ -176,16 +180,18 @@ struct BagPhysics {
             // Leather flap flexes a little when the bag is jerked up or down.
             flex.step(to: max(-0.1, min(0.1, -accel.dy * 0.000012)), k: 140, c: 8, dt: h)
             // Soft stop so a wild throw can't flip the bag over.
-            if abs(swing.angle) > 0.95 {
-                swing.velocity -= (swing.angle - copysign(0.95, swing.angle)) * 60 * h
+            if abs(swing.angle) > 0.85 {
+                let over = swing.angle - copysign(0.85, swing.angle)
+                swing.velocity -= (over * 90 + swing.velocity * 6) * h
             }
+            swingAccel += (swing.acceleration - swingAccel) * (1 - exp(-h / 0.05))
 
             // The padlock and clochette hang from points on the swinging bag.
             func pivotAccel(radius: Double) -> CGVector {
                 let r = radius * scale
                 return CGVector(
-                    dx: accel.dx + r * swing.acceleration * cos(swing.angle),
-                    dy: accel.dy + r * swing.acceleration * sin(swing.angle)
+                    dx: accel.dx + r * swingAccel * cos(swing.angle),
+                    dy: accel.dy + r * swingAccel * sin(swing.angle)
                 )
             }
             // Padlock and clochette hang on ~8 cm leather straps: a slower,
@@ -205,11 +211,12 @@ struct BagPhysics {
             if clocheLift.x < 0 { clocheLift.x = 0; clocheLift.v = max(0, clocheLift.v) * -0.3 }
             lockLift.x = min(lockLift.x, 0.7)
             clocheLift.x = min(clocheLift.x, 0.8)
+            // Soft limits: the straps tighten smoothly instead of snapping.
             for i in 0..<2 {
                 var p = i == 0 ? lock : cloche
-                if abs(p.angle) > 0.9 {
-                    p.angle = copysign(0.9, p.angle)
-                    p.velocity *= -0.3
+                if abs(p.angle) > 0.75 {
+                    let over = p.angle - copysign(0.75, p.angle)
+                    p.velocity -= (over * 220 + p.velocity * 9) * h
                 }
                 if i == 0 { lock = p } else { cloche = p }
             }
@@ -220,7 +227,7 @@ struct BagPhysics {
             // wherever it ended up.
             let turning = time - lastTurn < 0.35 || abs(yaw.v) > 0.8
             // The bag twists a little on its handles as it swings.
-            yaw.v += 0.06 * swing.acceleration * h
+            yaw.v += 0.06 * swingAccel * h
             if turning {
                 yaw.v -= yaw.v * 2.2 * h
                 yawHome = yaw.x

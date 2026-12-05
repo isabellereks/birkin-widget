@@ -436,16 +436,35 @@ final class BagController: NSObject {
         mouseDownTime = CACurrentMediaTime()
         draggedFar = false
         physics.dragTarget = physics.origin
+        dragSamples.removeAll()
+        physics.dragVelocity = .zero
         physics.dragging = true
         NSCursor.closedHand.set()
         studio.close()
         wake()
     }
 
+    private var dragSamples: [(TimeInterval, CGPoint)] = []
+
+    /// Pointer velocity over the last ~60 ms of mouse events; zero once the
+    /// pointer has been still for a moment.
+    private func updateDragVelocity(now: TimeInterval) {
+        guard let first = dragSamples.first, let last = dragSamples.last,
+              now - last.0 < 0.035, last.0 - first.0 > 0.004 else {
+            physics.dragVelocity = .zero
+            return
+        }
+        let dt = last.0 - first.0
+        physics.dragVelocity = CGVector(dx: (last.1.x - first.1.x) / dt, dy: (last.1.y - first.1.y) / dt)
+    }
+
     func mouseDragged(_ event: NSEvent) {
         guard physics.dragging else { return }
         let mouse = NSEvent.mouseLocation
         physics.dragTarget = CGPoint(x: mouse.x - grabOffset.x, y: mouse.y - grabOffset.y)
+        dragSamples.append((event.timestamp, physics.dragTarget))
+        dragSamples.removeAll { event.timestamp - $0.0 > 0.06 }
+        updateDragVelocity(now: event.timestamp)
         if hypot(mouse.x - mouseDownAt.x, mouse.y - mouseDownAt.y) > 3 { draggedFar = true }
         wake()
     }
@@ -644,6 +663,7 @@ final class BagController: NSObject {
         lastTimestamp = now
 
         let before = physics.origin
+        if physics.dragging { updateDragVelocity(now: ProcessInfo.processInfo.systemUptime) }
         physics.step(dt)
         if physics.origin != before {
             panel.setFrameOrigin(physics.origin)
