@@ -116,7 +116,7 @@ final class BagRig {
         buildSideBands()
         buildPleatFolds()
         buildDustBag()
-        remapLeatherUVs()
+        //remapLeatherUVs()
         bag.enumerateHierarchy { node, _ in node.categoryBitMask = Self.hitMask }
         bag.addChildNode(icons)
         bag.addChildNode(makeContactShadow())
