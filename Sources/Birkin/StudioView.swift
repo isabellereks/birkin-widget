@@ -22,16 +22,15 @@ struct StudioView: View {
             colors.padding(14).background(LiquidGlass(cornerRadius: 26))
             textures.padding(.horizontal, 12).padding(.vertical, 10).background(LiquidGlass(cornerRadius: 30))
             hardware.background(LiquidGlass(cornerRadius: 24))
-            if floating { disclosure }
-            if !floating || showMore {
+            if floating {
+                settingsMorph
+            } else {
                 settings.padding(.horizontal, 16).padding(.vertical, 10)
                     .background(LiquidGlass(cornerRadius: 22))
-                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
             }
         }
         .frame(width: 300)
         .padding(floating ? 26 : 12)
-        .animation(.spring(response: 0.4, dampingFraction: 0.84), value: showMore)
     }
 
     private func grid(_ count: Int) -> [GridItem] {
@@ -105,18 +104,38 @@ struct StudioView: View {
 
     // MARK: Settings
 
-    private var disclosure: some View {
-        Button { showMore.toggle() } label: {
-            Image(systemName: "chevron.down")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .rotationEffect(.degrees(showMore ? 180 : 0))
-                .frame(width: 34, height: 22)
-                .background(LiquidGlass(cornerRadius: 11, shadow: false))
-                .contentShape(Capsule())
+    @Namespace private var morph
+
+    /// Like the Dynamic Island: the little glass capsule stretches into the
+    /// settings panel on a soft spring, and the controls fade in once it lands.
+    private var settingsMorph: some View {
+        ZStack(alignment: .top) {
+            if showMore {
+                settings
+                    .padding(.horizontal, 16).padding(.top, 30).padding(.bottom, 10)
+                    .transition(.asymmetric(
+                        insertion: .opacity.animation(.easeOut(duration: 0.22).delay(0.16)),
+                        removal: .opacity.animation(.easeIn(duration: 0.1))))
+            }
+            Button {
+                withAnimation(.spring(response: 0.48, dampingFraction: 0.74)) { showMore.toggle() }
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(showMore ? 180 : 0))
+                    .frame(width: 34, height: 22)
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, showMore ? 6 : 0)
+            .help(showMore ? "Hide settings" : "Settings")
         }
-        .buttonStyle(.plain)
-        .help(showMore ? "Hide settings" : "Settings")
+        .frame(maxWidth: showMore ? .infinity : 34)
+        .background(
+            LiquidGlass(cornerRadius: showMore ? 22 : 11, shadow: showMore)
+                .matchedGeometryEffect(id: "settings", in: morph)
+        )
     }
 
     private var settings: some View {
@@ -132,11 +151,11 @@ struct StudioView: View {
             row("Open at login") { Toggle("", isOn: $model.launchAtLogin).labelsHidden() }
             UpdateRow(updater: model.updater)
             HStack(spacing: 12) {
-                GlassIconButton(symbol: "location.fill", help: "Bring the bag here") { model.onBringHere?() }
-                GlassIconButton(symbol: "tray.and.arrow.up.fill", help: "Take everything out") { model.takeOutAll() }
+                GlassIconButton(symbol: "location.fill", label: "Bring here") { model.onBringHere?() }
+                GlassIconButton(symbol: "tray.and.arrow.up.fill", label: "Empty bag") { model.takeOutAll() }
                     .disabled(model.items.isEmpty)
                 Spacer()
-                GlassIconButton(symbol: "power", help: "Quit") { NSApp.terminate(nil) }
+                GlassIconButton(symbol: "power", label: "Quit") { NSApp.terminate(nil) }
             }
             .padding(.top, 10)
         }
@@ -201,25 +220,34 @@ struct LiquidGlass: View {
 /// Round glass button with an SF Symbol, like Control Center's controls.
 private struct GlassIconButton: View {
     let symbol: String
-    let help: String
+    let label: String
     let action: () -> Void
     @State private var hovering = false
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
+        let open = hovering && enabled
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.primary.opacity(enabled ? 0.8 : 0.3))
-                .frame(width: 34, height: 34)
-                .background(LiquidGlass(cornerRadius: 17, shadow: false))
-                .scaleEffect(hovering && enabled ? 1.06 : 1)
-                .animation(.spring(response: 0.25, dampingFraction: 0.7), value: hovering)
-                .contentShape(Circle())
+            HStack(spacing: 6) {
+                Image(systemName: symbol)
+                    .font(.system(size: 13, weight: .medium))
+                if open {
+                    Text(label)
+                        .font(.system(size: 12, weight: .medium))
+                        .fixedSize()
+                        .transition(.asymmetric(
+                            insertion: .opacity.combined(with: .move(edge: .leading)).animation(.easeOut(duration: 0.2).delay(0.06)),
+                            removal: .opacity.animation(.easeIn(duration: 0.08))))
+                }
+            }
+            .foregroundStyle(.primary.opacity(enabled ? 0.8 : 0.3))
+            .padding(.horizontal, open ? 13 : 0)
+            .frame(minWidth: 34, minHeight: 34)
+            .background(LiquidGlass(cornerRadius: 17, shadow: false))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .help(help)
+        .onHover { h in withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) { hovering = h } }
     }
 }
 
@@ -388,10 +416,12 @@ final class StudioPanelController {
         let panel = self.panel ?? makePanel()
         self.panel = panel
         // Fresh content each time, so it opens collapsed or with settings showing.
-        let host = NSHostingView(rootView: StudioView(model: model, floating: true, expanded: expanded))
+        let sizing = NSHostingView(rootView: StudioView(model: model, floating: true, expanded: true))
+        let size = sizing.fittingSize
+        let host = NSHostingView(rootView: StudioView(model: model, floating: true, expanded: expanded)
+            .frame(width: size.width, height: size.height, alignment: .top))
         host.wantsLayer = true
         panel.contentView = host
-        let size = panel.contentView?.fittingSize ?? NSSize(width: 304, height: 280)
         let screen = NSScreen.screens.first { $0.frame.intersects(bagFrame) } ?? NSScreen.main ?? NSScreen.screens[0]
         let vf = screen.visibleFrame
         var x = bagFrame.maxX - bagFrame.width * 0.18
