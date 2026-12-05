@@ -1,3 +1,4 @@
+import Metal
 import SceneKit
 import simd
 
@@ -115,6 +116,12 @@ final class BagRig {
         buildClochette()
         buildSideBands()
         buildDustBag()
+        // Extruded shapes are only tessellated when first drawn: draw once,
+        // tiny and off screen, so their real vertices can be re-mapped too.
+        let warm = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
+        warm.scene = scene
+        warm.pointOfView = camera
+        _ = warm.snapshot(atTime: 0, with: CGSize(width: 8, height: 8), antialiasingMode: .none)
         remapLeatherUVs()
         collectShapeFixes()
         bag.enumerateHierarchy { node, _ in node.categoryBitMask = Self.hitMask }
@@ -128,17 +135,25 @@ final class BagRig {
 
     private var appliedFinish: (LeatherTexture, Hardware)?
 
-    func apply(leather base: Leather, tint: Tint = .none, texture: LeatherTexture, hardware: Hardware, stitching: Stitching = .toneOnTone) {
+    func apply(leather base: Leather, tint: Tint = .none, texture: LeatherTexture, hardware: Hardware,
+               stitching: Stitching = .toneOnTone, animated: Bool = false) {
         let color = TintedLeather(color: tint.apply(to: base.color))
         // Only the colour changed (a swatch, or dragging the tint sliders):
         // repaint, without rebuilding materials and their shaders.
         if let (t, h) = appliedFinish, t == texture, h == hardware {
+            // Colours fade into each other rather than snapping.
+            SCNTransaction.begin()
+            SCNTransaction.animationDuration = animated ? 0.28 : 0
+            SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             paint(color.color, stitching: stitching)
+            SCNTransaction.commit()
             return
         }
         appliedFinish = (texture, hardware)
         let normal = Textures.normalMap(for: texture)
-        for (material, tiling) in [(leather, texture.tiling), (trim, texture.tiling * 0.3)] {
+        // Every leather part is mapped at true size now, so straps and flap
+        // share the body's grain.
+        for (material, tiling) in [(leather, texture.tiling), (trim, texture.tiling)] {
             material.diffuse.contents = color.color
             material.roughness.contents = Textures.roughnessMap(for: texture)
             material.roughness.contentsTransform = SCNMatrix4MakeScale(tiling, tiling, 1)
@@ -363,7 +378,7 @@ final class BagRig {
     private func setUpScene() {
         scene.background.contents = NSColor.clear
         scene.lightingEnvironment.contents = Textures.environment()
-        scene.lightingEnvironment.intensity = 1.05
+        scene.lightingEnvironment.intensity = 0.82
 
         let cam = SCNCamera()
         // Wider view for the roomier window; the bag stays the same size on screen.
@@ -385,20 +400,22 @@ final class BagRig {
         let key = SCNNode()
         let light = SCNLight()
         light.type = .directional
-        light.intensity = 700
+        light.intensity = 1000
         light.color = NSColor(srgbRed: 0.98, green: 0.98, blue: 1.0, alpha: 1)
         light.castsShadow = true
         light.shadowMapSize = CGSize(width: 1024, height: 1024)
         light.shadowRadius = 10
         light.shadowSampleCount = 4
-        light.shadowColor = NSColor(white: 0, alpha: 0.22)
+        light.shadowColor = NSColor(white: 0, alpha: 0.3)
         light.shadowBias = 2
         light.orthographicScale = 1.4
         light.zNear = 0.1
         light.zFar = 20
         light.automaticallyAdjustsShadowProjection = false
         key.light = light
-        key.simdPosition = [-1.6, 5.5, 3.5]
+        // Upper left and in front, like a soft studio window: the front reads
+        // bright, the gussets and base fall gently into shade.
+        key.simdPosition = [-3, 4.6, 4.4]
         key.look(at: SCNVector3(0, 0.2, 0))
         scene.rootNode.addChildNode(key)
 
@@ -983,7 +1000,12 @@ final class BagRig {
             if let b = g as? SCNBox { size = [Float(b.width), Float(b.height), Float(b.length)] }
             if let t = g as? SCNTube { size = [Float(t.outerRadius * 2), Float(t.height), Float(t.outerRadius * 2)] }
             if let c = g as? SCNCylinder { size = [Float(c.radius * 2), Float(c.height), Float(c.radius * 2)] }
-            let pos = Self.floats3(vs).map { $0 * size }
+            // Before their first draw primitives are unit-sized; afterwards
+            // SceneKit may already hold them at real size. Only scale unit data.
+            let raw = Self.floats3(vs)
+            let extent = raw.reduce(SIMD3<Float>(repeating: 0)) { simd_max($0, simd_abs($1)) }
+            if simd_reduce_max(simd_abs(extent - SIMD3<Float>(repeating: 0.5))) > 0.01 { size = [1, 1, 1] }
+            let pos = raw.map { $0 * size }
             let nrm = Self.floats3(ns).map { simd_normalize($0 / size) }
             guard pos.count == nrm.count, !pos.isEmpty else { return }
             let toBag = simd_mul(simd_inverse(bag.simdWorldTransform), node.simdWorldTransform)

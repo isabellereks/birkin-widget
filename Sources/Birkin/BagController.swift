@@ -181,14 +181,13 @@ final class BagController: NSObject {
     }
 
     private func bindModel() {
-        Publishers.CombineLatest(Publishers.CombineLatest4(model.$leather, model.$texture, model.$hardware, model.$stitching),
-                                 model.$tint)
-            .sink { [weak self] values, tint in
-                let (leather, texture, hardware, stitching) = values
-                self?.rig.apply(leather: leather, tint: tint, texture: texture, hardware: hardware, stitching: stitching)
-                self?.physics.jiggle(0.4)
-                self?.wake()
-            }
+        // A colour change also loads that colour's tint: two updates in one
+        // click. Coalesce them into a single apply on the next run loop turn,
+        // reading the model's settled values, so there's no wrong-colour frame.
+        Publishers.Merge5(model.$leather.map { _ in () }, model.$texture.map { _ in () },
+                          model.$hardware.map { _ in () }, model.$stitching.map { _ in () },
+                          model.$tint.map { _ in () })
+            .sink { [weak self] in self?.scheduleApply() }
             .store(in: &cancellables)
 
         model.$scale
@@ -442,6 +441,30 @@ final class BagController: NSObject {
         NSCursor.closedHand.set()
         studio.close()
         wake()
+    }
+
+    private var applyPending = false
+    private var appliedOnce = false
+    private var lastAppliedKey = ""
+
+    private func scheduleApply() {
+        guard !applyPending else { return }
+        applyPending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.applyPending = false
+            let first = !self.appliedOnce
+            self.appliedOnce = true
+            // A new swatch, leather or metal fades in with a little hop; the
+            // tint sliders follow the finger instantly and keep the bag still.
+            let key = "\(self.model.leather.id)|\(self.model.texture)|\(self.model.hardware)|\(self.model.stitching)"
+            let picked = key != self.lastAppliedKey
+            self.lastAppliedKey = key
+            self.rig.apply(leather: self.model.leather, tint: self.model.tint, texture: self.model.texture,
+                           hardware: self.model.hardware, stitching: self.model.stitching, animated: picked && !first)
+            if picked && !first { self.physics.jiggle(0.25) }
+            self.wake()
+        }
     }
 
     private var dragSamples: [(TimeInterval, CGPoint)] = []

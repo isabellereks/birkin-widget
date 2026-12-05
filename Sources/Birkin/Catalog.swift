@@ -129,7 +129,7 @@ enum LeatherTexture: String, CaseIterable, Identifiable {
 
     var normalIntensity: CGFloat {
         switch self {
-        case .togo: 0.4
+        case .togo: 0.62
         case .epsom: 0.3
         case .clemence: 0.34
         case .swift: 0.12
@@ -148,6 +148,7 @@ enum LeatherTexture: String, CaseIterable, Identifiable {
         case .alligator: 1.9
         case .ostrich: 2.2
         case .clemence: 4.5
+        case .togo: 6.5
         default: 8
         }
     }
