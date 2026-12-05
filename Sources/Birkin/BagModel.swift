@@ -19,6 +19,7 @@ final class BagModel: ObservableObject {
     @Published private(set) var items: [BagItem] = []
 
     let store = BagStore()
+    let updater = Updater()
     var onBringHere: (() -> Void)?
 
     private let defaults = UserDefaults.standard

@@ -138,6 +138,7 @@ struct StudioView: View {
             row("Float gently") { Toggle("", isOn: $model.idleFloat).labelsHidden() }
             row("Stay above windows") { Toggle("", isOn: $model.alwaysOnTop).labelsHidden() }
             row("Open at login") { Toggle("", isOn: $model.launchAtLogin).labelsHidden() }
+            UpdateRow(updater: model.updater)
             Divider().padding(.vertical, 8)
             HStack(spacing: 14) {
                 Button("Bring Here") { model.onBringHere?() }
@@ -169,6 +170,39 @@ struct StudioView: View {
     private func select(_ change: () -> Void) {
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
         withAnimation(.snappy(duration: 0.22)) { change() }
+    }
+}
+
+/// Version, and an update button when a newer release is out.
+private struct UpdateRow: View {
+    @ObservedObject var updater: Updater
+
+    var body: some View {
+        HStack {
+            Text("Version \(updater.currentVersion)").font(.system(size: 12))
+            Spacer()
+            switch updater.state {
+            case .available(let version):
+                Button("Update to \(version)") { updater.install() }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+            case .installing:
+                ProgressView().controlSize(.small)
+                Text("Updating…").font(.system(size: 11)).foregroundStyle(.secondary)
+            case .checking:
+                ProgressView().controlSize(.small)
+            case .upToDate:
+                Button("Up to date") { updater.check() }
+                    .buttonStyle(.borderless).font(.system(size: 11)).foregroundStyle(.secondary)
+            case .failed:
+                Button("Retry") { updater.check() }
+                    .buttonStyle(.borderless).font(.system(size: 11))
+            case .idle:
+                Button("Check for Updates") { updater.check() }
+                    .buttonStyle(.borderless).font(.system(size: 11))
+            }
+        }
+        .frame(height: 28)
     }
 }
 
