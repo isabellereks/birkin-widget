@@ -2,12 +2,12 @@ import AppKit
 import SwiftUI
 import simd
 
-/// The picker: colour, leather and hardware, plus what's inside.
-/// Kept deliberately small so it reads like a native widget.
+/// The atelier: choose the colour, leather and hardware of your Birkin.
+/// Liquid-glass card, boutique typography, Apple restraint.
 struct StudioView: View {
     @ObservedObject var model: BagModel
-    /// The floating card next to the bag draws its own background;
-    /// the menu bar version also shows settings.
+    /// The floating card next to the bag draws its own glass;
+    /// the menu bar version sits in a popover and always shows settings.
     var floating = true
     @State private var showMore: Bool
 
@@ -18,96 +18,32 @@ struct StudioView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            header
-            section("Colour") { colors }
-            section("Leather") { textures }
-            section("Hardware") {
-                Picker("", selection: binding(\.hardware)) {
-                    ForEach(Hardware.allCases) { Text($0.name).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-            }
-            if floating {
-                Button { withAnimation(.snappy(duration: 0.25)) { showMore.toggle() } } label: {
-                    HStack(spacing: 4) {
-                        Text("Settings")
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 9, weight: .semibold))
-                            .rotationEffect(.degrees(showMore ? 180 : 0))
-                    }
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            if !floating || showMore { settings }
-        }
-        .padding(18)
-        .frame(width: 272)
-        .background {
-            if floating {
-                Glass(material: .popover)
-                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
-                    )
-                    .shadow(color: .black.opacity(0.16), radius: 18, y: 8)
+        VStack(spacing: 10) {
+            colors.padding(14).background(LiquidGlass(cornerRadius: 26))
+            textures.padding(.horizontal, 12).padding(.vertical, 10).background(LiquidGlass(cornerRadius: 30))
+            hardware.background(LiquidGlass(cornerRadius: 24))
+            if floating { disclosure }
+            if !floating || showMore {
+                settings.padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(LiquidGlass(cornerRadius: 22))
+                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
             }
         }
-        .padding(floating ? 20 : 0)
+        .frame(width: 300)
+        .padding(floating ? 26 : 12)
+        .animation(.spring(response: 0.4, dampingFraction: 0.84), value: showMore)
     }
 
-    private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(model.leather.name)
-                    .font(.system(size: 15, weight: .semibold))
-                    .contentTransition(.interpolate)
-                Text("\(model.texture.name) · \(model.hardware.name)")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Button(action: model.openBag) {
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(model.items.count.formatted())
-                        .font(.system(size: 15, weight: .semibold).monospacedDigit())
-                        .contentTransition(.numericText(value: Double(model.items.count)))
-                    Text("inside")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .buttonStyle(.plain)
-            .help("Open the bag in Finder")
-        }
-        .animation(.snappy(duration: 0.25), value: model.items.count)
-        .animation(.snappy(duration: 0.25), value: model.leather)
-    }
-
-    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
-            content()
-        }
-    }
-
-    /// Evenly spaced across the card's width.
     private func grid(_ count: Int) -> [GridItem] {
         Array(repeating: GridItem(.flexible(), spacing: 0), count: count)
     }
 
+    // MARK: Colour & leather
+
     private var colors: some View {
-        LazyVGrid(columns: grid(7), spacing: 10) {
+        LazyVGrid(columns: grid(7), spacing: 12) {
             ForEach(Leather.all) { leather in
-                Dot(selected: leather == model.leather) {
+                Enamel(selected: leather == model.leather) {
                     Circle().fill(Color(nsColor: leather.color))
                 }
                 .onTapGesture { select { model.leather = leather } }
@@ -117,20 +53,70 @@ struct StudioView: View {
     }
 
     private var textures: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            LazyVGrid(columns: grid(LeatherTexture.allCases.count), spacing: 0) {
-                ForEach(LeatherTexture.allCases) { texture in
-                    Dot(selected: texture == model.texture) {
-                        Image(nsImage: TexturePreview.image(texture, color: model.leather.color))
-                            .resizable()
-                            .interpolation(.high)
-                            .clipShape(Circle())
-                    }
-                    .onTapGesture { select { model.texture = texture } }
-                    .help("\(texture.name) — \(texture.subtitle)")
+        LazyVGrid(columns: grid(LeatherTexture.allCases.count), spacing: 0) {
+            ForEach(LeatherTexture.allCases) { texture in
+                Enamel(selected: texture == model.texture) {
+                    Image(nsImage: TexturePreview.image(texture, color: model.leather.color))
+                        .resizable()
+                        .interpolation(.high)
+                        .clipShape(Circle())
                 }
+                .onTapGesture { select { model.texture = texture } }
+                .help("\(texture.name) — \(texture.subtitle)")
             }
         }
+    }
+
+    // MARK: Hardware
+
+    @Namespace private var hardwareThumb
+
+    private var hardware: some View {
+        HStack(spacing: 0) {
+            ForEach(Hardware.allCases) { metal in
+                let selected = metal == model.hardware
+                HStack(spacing: 7) {
+                    Circle()
+                        .fill(metal.gradient)
+                        .overlay(Circle().strokeBorder(.white.opacity(0.55), lineWidth: 0.5))
+                        .frame(width: 13, height: 13)
+                        .shadow(color: .black.opacity(0.18), radius: 1.5, y: 1)
+                    Text(metal.name)
+                        .font(.system(size: 12, weight: selected ? .medium : .regular))
+                        .foregroundStyle(selected ? .primary : .secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 9)
+                .background {
+                    if selected {
+                        Capsule()
+                            .fill(.white.opacity(0.5))
+                            .overlay(Capsule().strokeBorder(.white.opacity(0.8), lineWidth: 0.5))
+                            .shadow(color: .black.opacity(0.1), radius: 6, y: 2)
+                            .matchedGeometryEffect(id: "thumb", in: hardwareThumb)
+                    }
+                }
+                .contentShape(Capsule())
+                .onTapGesture { select { model.hardware = metal } }
+            }
+        }
+        .padding(4)
+    }
+
+    // MARK: Settings
+
+    private var disclosure: some View {
+        Button { showMore.toggle() } label: {
+            Image(systemName: "chevron.down")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .rotationEffect(.degrees(showMore ? 180 : 0))
+                .frame(width: 34, height: 22)
+                .background(LiquidGlass(cornerRadius: 11, shadow: false))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(showMore ? "Hide settings" : "Settings")
     }
 
     private var settings: some View {
@@ -145,7 +131,7 @@ struct StudioView: View {
             row("Stay above windows") { Toggle("", isOn: $model.alwaysOnTop).labelsHidden() }
             row("Open at login") { Toggle("", isOn: $model.launchAtLogin).labelsHidden() }
             UpdateRow(updater: model.updater)
-            Divider().padding(.vertical, 8)
+            Rectangle().fill(.primary.opacity(0.1)).frame(height: 0.5).padding(.vertical, 8)
             HStack(spacing: 14) {
                 Button("Bring Here") { model.onBringHere?() }
                 Button("Empty Bag") { model.takeOutAll() }
@@ -175,7 +161,92 @@ struct StudioView: View {
 
     private func select(_ change: () -> Void) {
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-        withAnimation(.snappy(duration: 0.22)) { change() }
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) { change() }
+    }
+}
+
+/// Liquid glass: real frosted material, a specular edge catching light along
+/// the top, a faint inner sheen and a soft floating shadow.
+struct LiquidGlass: View {
+    var cornerRadius: CGFloat
+    var shadow = true
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        Glass(material: .fullScreenUI)
+            .clipShape(shape)
+            // Faint white body so it reads as glass on any desktop.
+            .overlay(shape.fill(.white.opacity(0.07)))
+            // Light pooling along the top, like a thick glass lens.
+            .overlay(
+                shape.fill(
+                    LinearGradient(colors: [.white.opacity(0.3), .white.opacity(0.06), .clear],
+                                   startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.45))
+                )
+                .blendMode(.plusLighter)
+            )
+            // Specular rim: bright where light hits the top edge, faint below.
+            .overlay(
+                shape.strokeBorder(
+                    LinearGradient(colors: [.white.opacity(0.9), .white.opacity(0.25),
+                                            .white.opacity(0.08), .white.opacity(0.35)],
+                                   startPoint: .top, endPoint: .bottom),
+                    lineWidth: 1
+                )
+            )
+            .overlay(shape.inset(by: 1).strokeBorder(.black.opacity(0.06), lineWidth: 0.5))
+            .shadow(color: .black.opacity(shadow ? 0.16 : 0), radius: 22, y: 10)
+            .shadow(color: .black.opacity(shadow ? 0.06 : 0), radius: 2, y: 1)
+    }
+}
+
+/// A glossy enamel swatch. Selected: a hairline gold ring and a soft lift.
+private struct Enamel<Fill: View>: View {
+    let selected: Bool
+    @ViewBuilder var fill: Fill
+    @State private var hovering = false
+
+    var body: some View {
+        ZStack {
+            fill
+                .overlay(
+                    // Glaze: a highlight up top and a little depth below.
+                    Circle().fill(
+                        LinearGradient(colors: [.white.opacity(0.38), .clear, .black.opacity(0.1)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing)
+                    )
+                )
+                .overlay(Circle().strokeBorder(.black.opacity(0.08), lineWidth: 0.5))
+                .frame(width: 26, height: 26)
+                .shadow(color: .black.opacity(selected ? 0.22 : 0.12), radius: selected ? 5 : 2, y: selected ? 3 : 1)
+            Circle()
+                .strokeBorder(Hardware.gold.gradient, lineWidth: 1.2)
+                .frame(width: 33, height: 33)
+                .opacity(selected ? 1 : 0)
+                .scaleEffect(selected ? 1 : 0.85)
+        }
+        .frame(width: 34, height: 34)
+        .scaleEffect(selected ? 1.04 : (hovering ? 1.06 : 1))
+        .offset(y: selected ? -1 : 0)
+        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: selected)
+        .animation(.spring(response: 0.25, dampingFraction: 0.7), value: hovering)
+        .onHover { hovering = $0 }
+        .contentShape(Circle())
+    }
+}
+
+extension Hardware {
+    /// Polished metal, for the hardware chips and the selection ring.
+    var gradient: LinearGradient {
+        switch self {
+        case .gold:
+            LinearGradient(colors: [Color(red: 1, green: 0.92, blue: 0.68), Color(red: 0.86, green: 0.66, blue: 0.3),
+                                    Color(red: 0.98, green: 0.84, blue: 0.52)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .palladium:
+            LinearGradient(colors: [Color(white: 0.97), Color(white: 0.7), Color(white: 0.9)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
     }
 }
 
@@ -212,22 +283,6 @@ private struct UpdateRow: View {
     }
 }
 
-/// A 24pt circle with a thin ring when selected, like the system accent colour picker.
-private struct Dot<Fill: View>: View {
-    let selected: Bool
-    @ViewBuilder var fill: Fill
-
-    var body: some View {
-        fill
-            .frame(width: 24, height: 24)
-            .overlay(Circle().strokeBorder(.black.opacity(0.1), lineWidth: 0.5))
-            .padding(selected ? 3 : 0)
-            .overlay(Circle().strokeBorder(Color.primary.opacity(selected ? 0.6 : 0), lineWidth: 1.5))
-            .frame(width: 24, height: 24)
-            .contentShape(Circle())
-            .animation(.snappy(duration: 0.2), value: selected)
-    }
-}
 
 // MARK: - Texture previews
 
