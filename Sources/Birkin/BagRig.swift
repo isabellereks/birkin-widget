@@ -173,14 +173,14 @@ final class BagRig {
         // a shade deeper, with its own fine grain whatever the outside leather.
         let lining = Textures.normalMap(for: .chevre)
         let liningTiling = LeatherTexture.chevre.tiling * 0.35
-        flapInterior.diffuse.contents = NSColor(srgbRed: 0.36, green: 0.33, blue: 0.34, alpha: 1)
-            .blended(withFraction: 0.12, of: color.color)
+        // Same colour as the outside, a shade deeper, never grey.
+        flapInterior.diffuse.contents = color.color.blended(withFraction: 0.14, of: .black) ?? color.color
         flapInterior.normal.contents = lining
         flapInterior.normal.intensity = 0.6
         flapInterior.normal.contentsTransform = SCNMatrix4MakeScale(liningTiling, liningTiling, 1)
         flapInterior.ambientOcclusion.contents = Textures.occlusionMap(for: .chevre)
         flapInterior.ambientOcclusion.contentsTransform = SCNMatrix4MakeScale(liningTiling, liningTiling, 1)
-        flapInterior.roughness.contents = NSNumber(value: 0.55)
+        flapInterior.roughness.contents = NSNumber(value: 0.8)
         flapInterior.clearCoat.contents = NSNumber(value: 0)
     }
 
@@ -491,7 +491,7 @@ final class BagRig {
                                 normals.append([0, 0, sz])
                             }
                         }
-                        if part == 0 { return Mesh.tubeMesh(path, radius: 0.0035, sides: 6) }
+                        if part == 0 { return Mesh.tubeMesh(path, radius: 0.0055, sides: 8) }
                         return Mesh.stitchesMesh(along: path, normals: normals, count: 54)
                     }
                     let seam = BlendedMesh(build(Self.closedSections), build(Self.openSections),
@@ -809,7 +809,7 @@ final class BagRig {
     /// The sangle carries on round the side: a band lying on the side panel
     /// that runs back and disappears into the gusset's fold.
     private func buildSideBands() {
-        let y: Float = 0.608
+        let y: Float = 0.634  // just under the flap's edge
         let w = Self.width(y) / 2, d = Self.depth(y) / 2, pinch = Self.pinch(y)
         func surface(_ z: Float, flat: Bool = false) -> Float {
             let zf = min(0.999, abs(z) / d)
@@ -825,13 +825,13 @@ final class BagRig {
             for i in 0...n {
                 let z = (d + 0.004) * (1 - 2 * Float(i) / Float(n))
                 let x = surface(min(abs(z), d - 0.001), flat: true)
-                outer.append([side * (x + 0.013), y, z])
-                inner.append([side * (x + 0.006), y, z])
+                outer.append([side * (x + 0.0105), y, z])
+                inner.append([side * (x + 0.005), y, z])
             }
-            let strap = Self.ribbon(outer: outer, inner: inner, height: 0.056, outward: [side, 0, 0])
+            let strap = Self.ribbon(outer: outer, inner: inner, height: 0.046, outward: [side, 0, 0])
             strap.materials = [trim]
             bag.addChildNode(SCNNode(geometry: strap))
-            for dy: Float in [-0.021, 0.021] {
+            for dy: Float in [-0.016, 0.016] {
                 let path = outer.map { $0 + SIMD3<Float>(side * 0.0008, dy, 0) }
                 let stitch = Mesh.stitches(along: path, normals: Array(repeating: [side, 0, 0], count: path.count),
                                            spacing: 0.011, length: 0.0075)
