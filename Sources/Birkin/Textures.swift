@@ -1,7 +1,8 @@
 import AppKit
 import simd
 
-/// Procedural textures, generated once at launch and cached.
+/// Leather grain: scanned (CC0, see LEATHER-CREDITS.md) for the calf and goat
+/// leathers, procedural for the exotics and whenever the scans are missing.
 /// Everything tiles seamlessly so it can repeat across the bag.
 /// Generated on demand and cached. Safe to call from any thread: one lock
 /// guards the caches, and `prewarm()` fills them in the background at launch
@@ -32,9 +33,115 @@ enum Textures {
     private static var mottleCache: CGImage?
     private static var occlusionCache: [LeatherTexture: CGImage] = [:]
 
+    // MARK: - Scanned grain
+
+    /// The resource bundle SwiftPM builds (`Birkin_Birkin.bundle`). Found by
+    /// hand rather than through `Bundle.module`, whose accessor traps when the
+    /// bundle is missing: inside the .app it lives in Contents/Resources, in a
+    /// dev build next to the binary. Missing means procedural grain, never a crash.
+    private static let resourceBundle: Bundle? = {
+        let name = "Birkin_Birkin.bundle"
+        let places = [Bundle.main.resourceURL, Bundle.main.bundleURL, Bundle.main.executableURL?.deletingLastPathComponent()]
+        for case let dir? in places {
+            let url = dir.appendingPathComponent(name)
+            if FileManager.default.fileExists(atPath: url.path), let bundle = Bundle(url: url) { return bundle }
+        }
+        return nil
+    }()
+
+    private static func scanURL(_ name: String) -> URL? {
+        resourceBundle?.url(forResource: name, withExtension: "jpg", subdirectory: "Leather")
+    }
+
+    /// Whether this leather draws its grain from a scan (shipped and present).
+    static func usesScan(_ texture: LeatherTexture) -> Bool {
+        guard let scan = texture.scan else { return false }
+        return scanAvailable[scan.name] ?? false
+    }
+    private static let scanAvailable: [String: Bool] = {
+        var found: [String: Bool] = [:]
+        for texture in LeatherTexture.allCases {
+            guard let name = texture.scan?.name else { continue }
+            found[name] = ["normal", "rough", "ao"].allSatisfy { scanURL("\(name)-\($0)") != nil }
+        }
+        return found
+    }()
+
+    /// Decoded scan pixels, as RGBX (normals) or one grey channel. Drawn into
+    /// a context in the image's own colour space, so nothing is colour-managed:
+    /// these are data, not colours.
+    private struct Pixels { var bytes: [UInt8]; var width: Int; var height: Int }
+
+    private static func scanPixels(_ file: String, channels: Int) -> Pixels? {
+        guard let url = scanURL(file),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+        let w = image.width, h = image.height
+        let wantGrey = channels == 1
+        let space = image.colorSpace.flatMap { ($0.numberOfComponents == (wantGrey ? 1 : 3)) ? $0 : nil }
+            ?? (wantGrey ? CGColorSpaceCreateDeviceGray() : CGColorSpaceCreateDeviceRGB())
+        var bytes = [UInt8](repeating: 255, count: w * h * channels)
+        let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
+            guard let ctx = CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                                      bytesPerRow: w * channels, space: space,
+                                      bitmapInfo: wantGrey ? CGImageAlphaInfo.none.rawValue : CGImageAlphaInfo.noneSkipLast.rawValue)
+            else { return false }
+            ctx.interpolationQuality = .none
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        return drawn ? Pixels(bytes: bytes, width: w, height: h) : nil
+    }
+
+    private static func scanNormal(_ texture: LeatherTexture) -> CGImage? {
+        guard usesScan(texture), let name = texture.scan?.name,
+              let px = scanPixels("\(name)-normal", channels: 4) else { return nil }
+        return makeImage(px.bytes, width: px.width, height: px.height, space: CGColorSpaceCreateDeviceRGB())
+    }
+
+    /// Roughness: the leather's own base, varied by the scan's measured detail
+    /// (stored as 128 +- 40 per standard deviation).
+    private static func scanRoughness(_ texture: LeatherTexture) -> CGImage? {
+        guard usesScan(texture), let name = texture.scan?.name,
+              let px = scanPixels("\(name)-rough", channels: 1) else { return nil }
+        let base = Float(texture.roughness)
+        let sd: Float = texture == .box ? 0.02 : (texture == .swift ? 0.035 : 0.05)
+        var out = [UInt8](repeating: 255, count: px.width * px.height * 4)
+        for i in 0..<(px.width * px.height) {
+            let r = min(1, max(0.05, base + (Float(px.bytes[i]) - 128) / 40 * sd))
+            let v = UInt8(r * 255)
+            out[i * 4] = v; out[i * 4 + 1] = v; out[i * 4 + 2] = v
+        }
+        return makeImage(out, width: px.width, height: px.height, space: CGColorSpaceCreateDeviceRGB())
+    }
+
+    /// Occlusion: the scan's creases (255 = open), darkened per leather.
+    private static func scanOcclusion(_ texture: LeatherTexture) -> CGImage? {
+        guard usesScan(texture), let name = texture.scan?.name,
+              let px = scanPixels("\(name)-ao", channels: 1) else { return nil }
+        let depth: Float = switch texture {
+        case .box: 0.05
+        case .swift: 0.1
+        case .clemence: 0.14
+        default: 0.22
+        }
+        var out = [UInt8](repeating: 255, count: px.width * px.height * 4)
+        for i in 0..<(px.width * px.height) {
+            let v = UInt8((1 - depth * (1 - Float(px.bytes[i]) / 255)) * 255)
+            out[i * 4] = v; out[i * 4 + 1] = v; out[i * 4 + 2] = v
+        }
+        return makeImage(out, width: px.width, height: px.height, space: CGColorSpaceCreateDeviceRGB())
+    }
+
+    // MARK: - Maps
+
     static func normalMap(for texture: LeatherTexture) -> CGImage {
         lock.lock(); defer { lock.unlock() }
         if let cached = normalCache[texture] { return cached }
+        if let scan = scanNormal(texture) {
+            normalCache[texture] = scan
+            return scan
+        }
         // 512px with cell counts doubled: same grain size, twice the detail.
         let size = 512
         let height: [Float]
@@ -98,6 +205,10 @@ enum Textures {
     static func roughnessMap(for texture: LeatherTexture) -> CGImage {
         lock.lock(); defer { lock.unlock() }
         if let cached = roughnessCache[texture] { return cached }
+        if let scan = scanRoughness(texture) {
+            roughnessCache[texture] = scan
+            return scan
+        }
         _ = normalMap(for: texture)
         let h = heightCache[texture] ?? []
         let lo = h.min() ?? 0, hi = h.max() ?? 1
@@ -120,6 +231,10 @@ enum Textures {
     static func occlusionMap(for texture: LeatherTexture) -> CGImage {
         lock.lock(); defer { lock.unlock() }
         if let cached = occlusionCache[texture] { return cached }
+        if let scan = scanOcclusion(texture) {
+            occlusionCache[texture] = scan
+            return scan
+        }
         _ = normalMap(for: texture)
         let h = heightCache[texture] ?? []
         let lo = h.min() ?? 0, hi = h.max() ?? 1

@@ -19,6 +19,8 @@ lipo -create \
 cp Support/Info.plist "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
 cp Support/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# Scanned leather grain; the app falls back to procedural grain without it.
+cp -R .build/arm64-apple-macosx/release/Birkin_Birkin.bundle "$APP/Contents/Resources/"
 
 # Sign with a Developer ID if one is provided, otherwise ad-hoc.
 codesign --force --options runtime --sign "${SIGN_IDENTITY:--}" "$APP" >/dev/null

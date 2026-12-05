@@ -127,8 +127,35 @@ enum LeatherTexture: String, CaseIterable, Identifiable {
         }
     }
 
-    var normalIntensity: CGFloat {
+    /// The scanned grain this leather uses (Resources/Leather, credits in
+    /// LEATHER-CREDITS.md) and how many scene units (30 cm) one tile spans.
+    var scan: (name: String, span: CGFloat)? {
         switch self {
+        case .togo: ("togo", 1)               // ambientCG Leather033C, ~30 cm
+        case .clemence: ("clemence", 2)       // Poly Haven leather_red_02, 60 cm
+        case .epsom: ("epsom", 1)             // Poly Haven leather_white, 30 cm
+        case .swift, .box: ("smooth", 0.375)  // Poly Haven leather_red_03, 11.25 cm crop
+        // ambientCG Leather037: no recorded size; scaled so its cells come out
+        // at goat-grain size (~2 mm).
+        case .chevre: ("chevre", 0.4)
+        default: nil
+        }
+    }
+
+    var normalIntensity: CGFloat {
+        if Textures.usesScan(self) {
+            // Scans are stored at one common slope; this is each leather's relief.
+            switch self {
+            case .togo: return 1
+            case .clemence: return 0.3
+            case .epsom: return 0.6
+            case .swift: return 0.35
+            case .box: return 0.2
+            case .chevre: return 1
+            default: break
+            }
+        }
+        return switch self {
         case .togo: 0.62
         case .epsom: 0.3
         case .clemence: 0.34
@@ -143,7 +170,8 @@ enum LeatherTexture: String, CaseIterable, Identifiable {
 
     /// Texture repeats per scene unit.
     var tiling: CGFloat {
-        switch self {
+        if Textures.usesScan(self), let scan { return 1 / scan.span }
+        return switch self {
         case .croc: 2.6
         case .alligator: 1.9
         case .ostrich: 2.2

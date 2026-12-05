@@ -5,6 +5,11 @@ let package = Package(
     name: "Birkin",
     platforms: [.macOS(.v14)],
     targets: [
-        .executableTarget(name: "Birkin", path: "Sources/Birkin")
+        .executableTarget(
+            name: "Birkin",
+            path: "Sources/Birkin",
+            // Scanned leather grain (CC0, see LEATHER-CREDITS.md).
+            resources: [.copy("Resources/Leather")]
+        )
     ]
 )
