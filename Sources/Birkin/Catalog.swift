@@ -33,29 +33,32 @@ struct Leather: Identifiable, Hashable {
         )
     }
 
-    /// Hermès' core Birkin colours, neutrals first.
+    /// Hermès' core Birkin colours, by family: neutrals dark to light,
+    /// then earth tones, greens and blues, then reds through to pinks.
     static let all: [Leather] = [
         Leather(id: "noir", name: "Noir", hex: 0x1B1A1A),
-        Leather(id: "gold", name: "Gold", hex: 0xA9703C),
-        Leather(id: "etoupe", name: "Etoupe", hex: 0x8C7E73),
         Leather(id: "etain", name: "Étain", hex: 0x77726B),
+        Leather(id: "etoupe", name: "Etoupe", hex: 0x8C7E73),
         Leather(id: "gris-tourterelle", name: "Gris Tourterelle", hex: 0xA59E95),
+        Leather(id: "trench", name: "Trench", hex: 0xC7B69B),
         Leather(id: "craie", name: "Craie", hex: 0xEAE4D6),
         Leather(id: "nata", name: "Nata", hex: 0xF2ECDF),
-        Leather(id: "biscuit", name: "Biscuit", hex: 0xD2B48D),
-        Leather(id: "trench", name: "Trench", hex: 0xC7B69B),
+
         Leather(id: "chocolat", name: "Chocolat", hex: 0x4A2E22),
-        Leather(id: "bleu-nuit", name: "Bleu Nuit", hex: 0x222A41),
-        Leather(id: "bleu-jean", name: "Bleu Jean", hex: 0x7C9AC0),
-        Leather(id: "bleu-royal", name: "Bleu Royal", hex: 0x2B4C9E),
+        Leather(id: "gold", name: "Gold", hex: 0xA9703C),
+        Leather(id: "biscuit", name: "Biscuit", hex: 0xD2B48D),
         Leather(id: "vert-cypres", name: "Vert Cyprès", hex: 0x2E3D33),
+        Leather(id: "vert-criquet", name: "Vert Criquet", hex: 0x7FAD49),
+        Leather(id: "bleu-nuit", name: "Bleu Nuit", hex: 0x222A41),
+        Leather(id: "bleu-royal", name: "Bleu Royal", hex: 0x2B4C9E),
+
+        Leather(id: "bleu-jean", name: "Bleu Jean", hex: 0x7C9AC0),
         Leather(id: "rouge-h", name: "Rouge H", hex: 0x6B2026),
         Leather(id: "rouge-casaque", name: "Rouge Casaque", hex: 0xC3202E),
         Leather(id: "orange", name: "Orange", hex: 0xE66A2C),
-        Leather(id: "vert-criquet", name: "Vert Criquet", hex: 0x7FAD49),
-        Leather(id: "rose-sakura", name: "Rose Sakura", hex: 0xF2CBD0),
-        Leather(id: "rose-confetti", name: "Rose Confetti", hex: 0xF0A2B8),
         Leather(id: "rose-shocking", name: "Rose Shocking", hex: 0xE2509A),
+        Leather(id: "rose-confetti", name: "Rose Confetti", hex: 0xF0A2B8),
+        Leather(id: "rose-sakura", name: "Rose Sakura", hex: 0xF2CBD0),
     ]
 
     static let `default` = all.first { $0.id == "rose-sakura" }!

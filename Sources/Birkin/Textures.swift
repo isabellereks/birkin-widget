@@ -3,8 +3,23 @@ import simd
 
 /// Procedural textures, generated once at launch and cached.
 /// Everything tiles seamlessly so it can repeat across the bag.
-@MainActor
+/// Generated on demand and cached. Safe to call from any thread: one lock
+/// guards the caches, and `prewarm()` fills them in the background at launch
+/// so nothing heavy happens on the main thread when the panel opens.
 enum Textures {
+    private static let lock = NSRecursiveLock()
+
+    static func prewarm() {
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1.5) {
+            for texture in LeatherTexture.allCases {
+                _ = normalMap(for: texture)
+                _ = roughnessMap(for: texture)
+                _ = occlusionMap(for: texture)
+            }
+            _ = normalMap(for: .chevre)
+        }
+    }
+
     private static var normalCache: [LeatherTexture: CGImage] = [:]
     private static var heightCache: [LeatherTexture: [Float]] = [:]
     private static var roughnessCache: [LeatherTexture: CGImage] = [:]
@@ -12,6 +27,7 @@ enum Textures {
     private static var occlusionCache: [LeatherTexture: CGImage] = [:]
 
     static func normalMap(for texture: LeatherTexture) -> CGImage {
+        lock.lock(); defer { lock.unlock() }
         if let cached = normalCache[texture] { return cached }
         // 512px with cell counts doubled: same grain size, twice the detail.
         let size = 512
@@ -74,6 +90,7 @@ enum Textures {
     /// Per-pixel roughness from the grain: the raised tops of the pebbles are
     /// polished by handling and catch the light, the creases stay matte.
     static func roughnessMap(for texture: LeatherTexture) -> CGImage {
+        lock.lock(); defer { lock.unlock() }
         if let cached = roughnessCache[texture] { return cached }
         _ = normalMap(for: texture)
         let h = heightCache[texture] ?? []
@@ -95,6 +112,7 @@ enum Textures {
 
     /// Creases and grooves sit darker in the light than the raised grain.
     static func occlusionMap(for texture: LeatherTexture) -> CGImage {
+        lock.lock(); defer { lock.unlock() }
         if let cached = occlusionCache[texture] { return cached }
         _ = normalMap(for: texture)
         let h = heightCache[texture] ?? []
@@ -114,6 +132,7 @@ enum Textures {
 
     /// Faint, large-scale variation in the leather's colour, as on real hides.
     static func mottle() -> CGImage {
+        lock.lock(); defer { lock.unlock() }
         if let mottleCache { return mottleCache }
         let size = 256
         let a = valueNoise(size: size, cells: 4, seed: 91)
@@ -134,6 +153,7 @@ enum Textures {
 
     /// Plain-weave cotton for the dust bag.
     static func cotton() -> CGImage {
+        lock.lock(); defer { lock.unlock() }
         if let cottonCache { return cottonCache }
         let size = 256
         let threads = 64.0
@@ -433,6 +453,7 @@ enum Textures {
 
     /// A soft studio: warm top, grey horizon, two soft boxes for highlights on the hardware.
     static func environment() -> CGImage {
+        lock.lock(); defer { lock.unlock() }
         let w = 256, h = 128
         var px = [UInt8](repeating: 255, count: w * h * 4)
         let top = SIMD3<Double>(0.97, 0.97, 1.0)
