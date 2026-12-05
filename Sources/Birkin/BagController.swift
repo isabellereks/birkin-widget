@@ -446,6 +446,7 @@ final class BagController: NSObject {
     private var applyPending = false
     private var appliedOnce = false
     private var lastAppliedKey = ""
+    private var lastAppliedAt: CFTimeInterval = 0
 
     private func scheduleApply() {
         guard !applyPending else { return }
@@ -460,6 +461,7 @@ final class BagController: NSObject {
             let key = "\(self.model.leather.id)|\(self.model.texture)|\(self.model.hardware)|\(self.model.stitching)"
             let picked = key != self.lastAppliedKey
             self.lastAppliedKey = key
+            self.lastAppliedAt = CACurrentMediaTime()
             self.rig.apply(leather: self.model.leather, tint: self.model.tint, texture: self.model.texture,
                            hardware: self.model.hardware, stitching: self.model.stitching, animated: picked && !first)
             if picked && !first { self.physics.jiggle(0.25) }
@@ -696,7 +698,10 @@ final class BagController: NSObject {
         apply()
         if !physics.dragging { refreshPill() }
 
+        // Full frame rate for a moment after any change, so dragging the tint
+        // sliders paints smoothly instead of in 24 fps steps.
         let busy = !physics.isSettled || !falling.isEmpty || closeFlapAt != nil
+            || CACurrentMediaTime() - lastAppliedAt < 0.5
             || CACurrentMediaTime() < pillHoldUntil
         if busy {
             link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)

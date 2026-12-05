@@ -10,12 +10,20 @@ final class BagModel: ObservableObject {
         }
     }
     /// Hue and intensity tweaks, remembered per colour.
-    @Published var tint: Tint {
-        didSet {
+    @Published var tint: Tint { didSet { scheduleTintSave() } }
+    private var tintSave: DispatchWorkItem?
+
+    /// Saved once the sliders pause, not on every tick of a drag.
+    private func scheduleTintSave() {
+        tintSave?.cancel()
+        let id = leather.id, value = tint, defaults = defaults
+        let work = DispatchWorkItem {
             var all = defaults.dictionary(forKey: Keys.tints) as? [String: [Double]] ?? [:]
-            all[leather.id] = tint == .none ? nil : [tint.hue, tint.intensity]
+            all[id] = value == .none ? nil : [value.hue, value.intensity]
             defaults.set(all, forKey: Keys.tints)
         }
+        tintSave = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
     }
     /// The colour actually painted on the bag.
     var bagColor: NSColor { tint.apply(to: leather.color) }
