@@ -502,7 +502,12 @@ enum TexturePreview {
         if let ctx = CGContext(data: &src, width: 256, height: 256, bitsPerComponent: 8, bytesPerRow: 256 * 4,
                                space: CGColorSpaceCreateDeviceRGB(),
                                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) {
-            ctx.draw(normal, in: CGRect(x: 0, y: 0, width: 256, height: 256))
+            // Show about 4 cm of leather, whatever size the source covers
+            // (a scanned hide spans 30 cm or more; procedural tiles ~5 cm).
+            let covers = 30 / Double(texture.tiling)
+            let fraction = min(1, 10.7 / covers)
+            let side = 256 / fraction
+            ctx.draw(normal, in: CGRect(x: 0, y: 256 - side, width: side, height: side))
         }
         let light = simd_normalize(SIMD3<Double>(-0.45, 0.55, 0.7))
         let half = simd_normalize(light + SIMD3(0, 0, 1))
