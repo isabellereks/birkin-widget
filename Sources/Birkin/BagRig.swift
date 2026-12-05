@@ -85,8 +85,9 @@ final class BagRig {
     private let hingeRest = SIMD3<Float>(0, 0.744, -0.09)
     private let touretRest = SIMD3<Float>(0, 0.618, 0.149)
     private let clocheRest = SIMD3<Float>(-0.16, 0.86, 0.13)
-    private let lockRest = SIMD3<Float>(-0.15, 0.88, 0.132)
-    private let clocheRestTilt: Float = -0.39
+    private let lockRest = SIMD3<Float>(-0.105, 0.88, 0.132)
+    /// Both rest against the sloped front panel (open or closed), so they lean out.
+    private let clocheRestTilt: Float = -0.3
 
     init() {
         setUpScene()
@@ -237,12 +238,12 @@ final class BagRig {
         // (These hang from the front handle, so they ride along as it flops and
         // counter-rotate to keep hanging down.)
         lockPivot.simdPosition = lockRest - Self.frontArcOrigin
-        lockPivot.simdOrientation = simd_quatf(angle: clocheRestTilt * (1 - lift) - frontHandleTilt, axis: [1, 0, 0])
-            * simd_quatf(angle: lockAngle - roll + 0.28, axis: [0, 0, 1])
+        lockPivot.simdOrientation = simd_quatf(angle: clocheRestTilt - frontHandleTilt, axis: [1, 0, 0])
+            * simd_quatf(angle: lockAngle - roll, axis: [0, 0, 1])
 
         // The clochette rests on the flap; once the flap lifts it hangs free.
         clochePivot.simdPosition = clocheRest - Self.frontArcOrigin
-        clochePivot.simdOrientation = simd_quatf(angle: clocheRestTilt * (1 - lift) - frontHandleTilt, axis: [1, 0, 0])
+        clochePivot.simdOrientation = simd_quatf(angle: clocheRestTilt - frontHandleTilt, axis: [1, 0, 0])
             * simd_quatf(angle: clocheAngle - roll, axis: [0, 0, 1])
     }
 
@@ -846,9 +847,9 @@ final class BagRig {
         let wrapped: [(Float, Float, Float, Float)] = [
             (-0.05, 1.02, 0.56, 0.008), (-0.012, 1.19, 0.68, 0.014), (0.2, 1.23, 0.7, 0.018),
             (0.45, 1.22, 0.69, 0.022), (0.62, 1.2, 0.66, 0.026), (0.72, 1.16, 0.6, 0.03),
-            (0.775, 1.07, 0.5, 0.034), (0.805, 0.84, 0.38, 0.034), (0.828, 0.6, 0.28, 0.026),
-            (0.846, 0.54, 0.26, 0.016), (0.872, 0.6, 0.3, 0.022), (0.9, 0.67, 0.35, 0.026),
-            (0.922, 0.71, 0.38, 0.018),
+            (0.775, 1.07, 0.52, 0.03), (0.805, 0.84, 0.44, 0.026), (0.828, 0.6, 0.38, 0.016),
+            (0.846, 0.54, 0.36, 0.01), (0.872, 0.6, 0.4, 0.016), (0.9, 0.67, 0.44, 0.02),
+            (0.922, 0.71, 0.46, 0.014),
         ]
         // Loosened: the drawstring lets go and the top opens wide.
         let loose: [(Float, Float, Float, Float)] = wrapped.map { y, w, d, g in
@@ -866,7 +867,7 @@ final class BagRig {
         // Drawstring cords with knotted ends.
         for x: Float in [-0.035, 0.035] {
             let pivot = SCNNode()
-            pivot.simdPosition = [x, 0.838, 0.14]
+            pivot.simdPosition = [x, 0.838, 0.19]
             let cord = SCNCylinder(radius: 0.0075, height: 0.26)
             cord.materials = [cotton]
             let cordNode = SCNNode(geometry: cord)
@@ -903,7 +904,7 @@ final class BagRig {
         dustBag.isHidden = u > 0.995
         for (i, cord) in cords.enumerated() {
             let spread: Float = i == 0 ? -1 : 1
-            cord.simdPosition = [spread * (0.035 + 0.25 * loosen), 0.838, 0.14 + 0.2 * loosen]
+            cord.simdPosition = [spread * (0.035 + 0.25 * loosen), 0.838, 0.19 + 0.06 * loosen]
             cord.simdEulerAngles = [-0.25 * (1 - loosen), 0, cordAngle * (i == 0 ? 1 : 0.8) - roll + spread * 0.1]
         }
     }

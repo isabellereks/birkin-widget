@@ -16,13 +16,17 @@ enum Snapshot {
         let out = URL(fileURLWithPath: dir)
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 
-        let dustFrames: [Float] = [0.15, 0.35, 0.55, 0.75, 0.9]
-        let looks: [(String, LeatherTexture, Hardware, Double, Float)] = dustFrames.map { ("craie", .togo, .gold, 0, $0) }
+        let dustFrames: [Float] = [0, 0.35]
+        let looks: [(String, LeatherTexture, Hardware, Double, Float)] = [("rose-sakura", .togo, .gold, 0, 0), ("rose-sakura", .togo, .gold, 0, 1), ("rose-sakura", .togo, .gold, 0.35, 0)]
+        _ = dustFrames
         for (id, texture, hardware, swing, flap) in looks {
             let rig = BagRig()
             rig.apply(leather: Leather.with(id: id), texture: texture, hardware: hardware)
             rig.pivot.simdOrientation = simd_quatf(angle: Float(swing), axis: [0, 0, 1])
                 * simd_quatf(angle: Float(BagPhysics.restYaw), axis: [0, 1, 0])
+            if swing > 0 {
+                rig.pivot.simdOrientation = simd_quatf(angle: 1.3, axis: [0, 1, 0])
+            }
             if id == "etoupe" {
                 rig.pivot.simdOrientation = simd_quatf(angle: -1.0, axis: [0, 1, 0])
             }
