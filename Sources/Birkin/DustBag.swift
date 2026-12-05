@@ -163,14 +163,19 @@ final class DustBag {
                 (simd_min($0.0, $1), simd_max($0.1, $1))
             }
             let size = extent.1 - extent.0
+            points.removeAll { !($0.x.isFinite && $0.y.isFinite && $0.z.isFinite) }
+            if points.isEmpty { return }
             if size.min() < 0.05 { thinParts += points } else { solid += points }
         }
         if solid.isEmpty { solid = thinParts }
         let minY = solid.map(\.y).min() ?? 0, maxY = (solid + thinParts).map(\.y).max() ?? 1
         let bins = 48
         profileY0 = minY
-        profileStep = (maxY - minY) / Float(bins - 1)
-        func bin(_ y: Float) -> Int { min(bins - 1, max(0, Int(((y - minY) / profileStep).rounded()))) }
+        profileStep = max(1e-4, (maxY - minY) / Float(bins - 1))
+        func bin(_ y: Float) -> Int {
+            let f = ((y - minY) / profileStep).rounded()
+            return f.isFinite ? min(bins - 1, max(0, Int(f))) : 0
+        }
         var a = [Float](repeating: 0, count: bins)
         var front = [Float](repeating: -.infinity, count: bins)
         var back = [Float](repeating: .infinity, count: bins)
