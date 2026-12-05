@@ -30,7 +30,7 @@ final class BagRig {
     static let iconMask = 1 << 2
 
     /// Distance from the bottom of the bag to the top of the handles.
-    static let handleTop: Float = 1.26
+    static let handleTop: Float = 1.15
     /// Where the pivot sits in the scene.
     static let pivotBase = SIMD3<Float>(0, 0.5, 0)
     /// The front of the flap tilts back to follow the front panel.
@@ -196,7 +196,9 @@ final class BagRig {
         // opens; the sangles and touret ride on it.
         let settle = smoothstep(0.3, 0.65, a)
         let panelTilt = Self.dropTilt * (1 - 0.35 * mouth)
-        sangleFrame.simdPosition = sangleRest + SIMD3(0, 0, 0.03 * mouth - 0.022 * settle * (1 - mouth))
+        // Ride on the front panel as it moves forward; once the flap is out from
+        // under them they come down only as far as the panel's surface.
+        sangleFrame.simdPosition = sangleRest + SIMD3(0, 0, 0.035 * mouth - 0.008 * settle)
         sangleFrame.simdEulerAngles = [panelTilt, 0, 0]
         // 2. Each sangle tip lifts straight off the bar, swings aside, and
         //    comes to rest flat beside the touret.
@@ -231,7 +233,7 @@ final class BagRig {
         // flops forward and the back one leans back (sprung, see BagPhysics).
         frontArc.simdEulerAngles = [frontHandleTilt, 0, 0]
         backArc.simdEulerAngles = [backHandleTilt, 0, 0]
-        touret.simdPosition = touretRest + SIMD3(0, 0, 0.03 * mouth)
+        touret.simdPosition = touretRest + SIMD3(0, 0, 0.035 * mouth)
         touret.simdEulerAngles = [Self.dropTilt * (1 - 0.35 * mouth), 0, 0]
 
         // Padlock hangs from the handle beside the clochette, resting on the flap.
@@ -456,14 +458,14 @@ final class BagRig {
                 let a = Float(i) / Float(steps) * .pi
                 // Tall, slim arch with almost straight legs.
                 // Tall, rounded arch.
-                let x = 0.167 * spow(cos(a), 0.85)
-                let y = 0.69 + (Self.handleTop - 0.69) * spow(sin(a), 0.62)
+                let x = 0.167 * spow(cos(a), 0.8)
+                let y = 0.69 + (Self.handleTop - 0.69) * spow(sin(a), 0.58)
                 let z = side > 0
                     ? 0.05 + 0.062 * smoothstep(0.69, 0.715, y) + 0.008 * sin(a)
                     : -(0.05 + 0.03 * sin(a))
                 path.append([x, y, z])
             }
-            let handle = Mesh.tube(path, radius: 0.024, sides: 20)
+            let handle = Mesh.tube(path, radius: 0.031, sides: 22)
             handle.materials = [leather]
             let handleNode = SCNNode(geometry: handle)
             // Drawn after the flap, so while the flap swings past (through the
@@ -561,8 +563,8 @@ final class BagRig {
         dropHinge.simdPosition = [0, 0, Float(depth) - 0.008]
         flapHinge.addChildNode(dropHinge)
         let dropPath = NSBezierPath()
-        let tabs: [(CGFloat, CGFloat)] = [(-0.41, -0.22), (-0.14, 0.14), (0.22, 0.41)]
-        let band: CGFloat = -0.1, tabBottom: CGFloat = -0.21, cut: CGFloat = 0.022
+        let tabs: [(CGFloat, CGFloat)] = [(-0.41, -0.215), (-0.125, 0.125), (0.215, 0.41)]
+        let band: CGFloat = -0.125, tabBottom: CGFloat = -0.245, cut: CGFloat = 0.024
         dropPath.move(to: NSPoint(x: -half, y: 0))
         dropPath.line(to: NSPoint(x: -half, y: band + 0.02))
         dropPath.line(to: NSPoint(x: -half + 0.04, y: band))
@@ -609,7 +611,7 @@ final class BagRig {
             let i: Float = 0.012, z: Float = 0.0105
             let l = Float(x0) + i, r = Float(x1) - i
             let bottom = Float(tabBottom) + i, c = Float(cut)
-            dropStitchPath = [[l, -0.095, z], [l, bottom + c, z], [l + c, bottom, z], [r - c, bottom, z], [r, bottom + c, z], [r, -0.095, z]]
+            dropStitchPath = [[l, -0.12, z], [l, bottom + c, z], [l + c, bottom, z], [r - c, bottom, z], [r, bottom + c, z], [r, -0.12, z]]
             let tabStitch = Mesh.stitches(along: dropStitchPath, normals: Array(repeating: [0, 0, 1], count: dropStitchPath.count))
             tabStitch.materials = [thread]
             let node = SCNNode(geometry: tabStitch)
@@ -652,7 +654,7 @@ final class BagRig {
             let tip = SCNNode()
             sangle.addChildNode(tip)
             sangleTips.append((tip, side))
-            let plate = box(0.13, 0.046, 0.0045, chamfer: 0.002, material: metal)
+            let plate = box(0.098, 0.05, 0.0045, chamfer: 0.002, material: metal)
             plate.simdPosition = [side * -0.48, 0, plateZ]
             tip.addChildNode(plate)
             let hole = box(0.03, 0.009, 0.001, chamfer: 0.0004, material: slot)
