@@ -152,7 +152,9 @@ final class BagRig {
             material.multiply.contentsTransform = SCNMatrix4MakeScale(tiling * 0.12, tiling * 0.12, 1)
             material.multiply.wrapS = .repeat
             material.multiply.wrapT = .repeat
-            material.clearCoat.contents = NSNumber(value: Double(texture.clearCoat))
+            // Never exactly zero: one shader for every leather, so switching
+            // to a glossy one doesn't stall on a shader compile.
+            material.clearCoat.contents = NSNumber(value: max(0.002, Double(texture.clearCoat)))
             material.clearCoatRoughness.contents = NSNumber(value: 0.12)
             material.normal.contents = normal
             material.normal.intensity = texture.normalIntensity
