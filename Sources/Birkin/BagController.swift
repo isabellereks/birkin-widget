@@ -701,8 +701,6 @@ final class BagController: NSObject {
     /// Shaders and the settings panel are built while nobody's looking, so
     /// the first click and the first double-click are instant.
     private func warmUp() {
-        rig.warmUp { sceneView.prepare([rig.scene], shouldAbortBlock: nil) }
-        apply()
         studio.prewarm()
     }
 
