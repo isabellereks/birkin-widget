@@ -28,6 +28,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.controller = controller
         statusItem = StatusItemController(model: model)
         model.updater.start()
-        }
     }
 }
