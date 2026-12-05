@@ -13,51 +13,52 @@ enum Textures {
 
     static func normalMap(for texture: LeatherTexture) -> CGImage {
         if let cached = normalCache[texture] { return cached }
-        let size = 256
+        // 512px with cell counts doubled: same grain size, twice the detail.
+        let size = 512
         let height: [Float]
         let strength: Float
         switch texture {
         case .togo:
             // Irregular, slightly veined pebbles with fine wrinkles between them.
-            height = add(
-                worleyPebbles(size: size, cells: 30, seed: 11, crease: 2.2, dome: 0.45, warp: 0.6),
-                valueNoise(size: size, cells: 64, seed: 2), 0.12
-            )
-            strength = 2.6
+            height = add(add(
+                worleyPebbles(size: size, cells: 60, seed: 11, crease: 2.2, dome: 0.45, warp: 0.6),
+                valueNoise(size: size, cells: 128, seed: 2), 0.12
+            ), valueNoise(size: size, cells: 230, seed: 61), 0.05)
+            strength = 5.2
         case .clemence:
             // Like Togo but larger, flatter and slouchier.
-            height = add(
-                worleyPebbles(size: size, cells: 19, seed: 23, crease: 1.4, dome: 0.3, warp: 0.8),
-                valueNoise(size: size, cells: 48, seed: 4), 0.1
-            )
-            strength = 2.0
+            height = add(add(
+                worleyPebbles(size: size, cells: 38, seed: 23, crease: 1.4, dome: 0.3, warp: 0.8),
+                valueNoise(size: size, cells: 96, seed: 4), 0.1
+            ), valueNoise(size: size, cells: 230, seed: 62), 0.05)
+            strength = 4
         case .epsom:
             // Fine, very even embossed grain with a faint linear structure.
             height = add(
-                worleyPebbles(size: size, cells: 64, seed: 5, crease: 3.2, dome: 0.1, warp: 0.15),
+                worleyPebbles(size: size, cells: 128, seed: 5, crease: 3.2, dome: 0.1, warp: 0.15),
                 streaks(size: size, seed: 9), 0.3
             )
-            strength = 2.2
+            strength = 4.4
         case .chevre:
             // Goatskin: small, crisp, pronounced grain.
-            height = worleyPebbles(size: size, cells: 46, seed: 37, crease: 3.0, dome: 0.55, warp: 0.5)
-            strength = 2.6
+            height = worleyPebbles(size: size, cells: 92, seed: 37, crease: 3.0, dome: 0.55, warp: 0.5)
+            strength = 5.2
         case .swift:
             // Smooth calf with barely visible pores.
-            height = add(valueNoise(size: size, cells: 96, seed: 31), valueNoise(size: size, cells: 24, seed: 8), 0.4)
-            strength = 0.6
+            height = add(valueNoise(size: size, cells: 192, seed: 31), valueNoise(size: size, cells: 48, seed: 8), 0.4)
+            strength = 1.2
         case .box:
-            height = valueNoise(size: size, cells: 16, seed: 12)
-            strength = 0.15
+            height = valueNoise(size: size, cells: 32, seed: 12)
+            strength = 0.3
         case .croc:
             height = porosusScales(size: size, seed: 3)
-            strength = 3.2
+            strength = 6.4
         case .ostrich:
             height = add(
-                worleyPebbles(size: size, cells: 52, seed: 17, crease: 1.6, dome: 0.15, warp: 0.4),
+                worleyPebbles(size: size, cells: 104, seed: 17, crease: 1.6, dome: 0.15, warp: 0.4),
                 quills(size: size, seed: 41), 1.3
             )
-            strength = 3.0
+            strength = 6
         }
         let image = normalImage(from: height, size: size, strength: strength)
         normalCache[texture] = image
@@ -81,7 +82,8 @@ enum Textures {
             let v = UInt8(r * 255)
             px[i * 4] = v; px[i * 4 + 1] = v; px[i * 4 + 2] = v
         }
-        let image = makeImage(px, width: 256, height: 256, space: CGColorSpaceCreateDeviceRGB())
+        let side = Int(Double(h.count).squareRoot())
+        let image = makeImage(px, width: side, height: side, space: CGColorSpaceCreateDeviceRGB())
         roughnessCache[texture] = image
         return image
     }
@@ -99,7 +101,8 @@ enum Textures {
             let v = UInt8(min(1, 1 - depth * pow(1 - t, 2)) * 255)
             px[i * 4] = v; px[i * 4 + 1] = v; px[i * 4 + 2] = v
         }
-        let image = makeImage(px, width: 256, height: 256, space: CGColorSpaceCreateDeviceRGB())
+        let side = Int(Double(h.count).squareRoot())
+        let image = makeImage(px, width: side, height: side, space: CGColorSpaceCreateDeviceRGB())
         occlusionCache[texture] = image
         return image
     }
@@ -223,7 +226,7 @@ enum Textures {
         }
         let wrinkle = valueNoise(size: size, cells: 48, seed: seed &+ 3)
         let wobble = valueNoise(size: size, cells: 5, seed: seed &+ 7)
-        let crease = 3.5
+        let crease = 3.5 * Double(size) / 256
         var h = [Float](repeating: 0, count: size * size)
         for y in 0..<size {
             for xi in 0..<size {
@@ -246,7 +249,8 @@ enum Textures {
                 var v = rise.squareRoot() * (0.75 + 0.25 * (1 - pow(1 - edge, 3)))
                 let cx = (fx - b[k]) / w, cy = fy / rh
                 let pd = hypot((cx - pores[r][k % pores[r].count]) * w, (cy - 0.78) * rh)
-                if pd < 2.0 { v -= 0.18 * (1 - pd / 2.0) }
+                let pore = 2.0 * Double(size) / 256
+                if pd < pore { v -= 0.18 * (1 - pd / pore) }
                 v += Double(wrinkle[i]) * 0.04
                 h[i] = Float(v)
             }
@@ -258,8 +262,8 @@ enum Textures {
     private static func quills(size: Int, seed: UInt64) -> [Float] {
         var rng = SplitMix(seed)
         var h = [Float](repeating: 0, count: size * size)
-        let count = 42
-        let radius = 9.0
+        let count = 42 * (size / 256) * (size / 256)
+        let radius = 9.0 * Double(size) / 256
         for _ in 0..<count {
             let cx = rng.unit() * Double(size), cy = rng.unit() * Double(size)
             let r = radius * (0.75 + rng.unit() * 0.5)
@@ -366,8 +370,10 @@ enum Textures {
                     c = simd_mix(horizon, ground, SIMD3(repeating: pow(-el / (.pi / 2), 0.5)))
                 }
                 let d = dir(az, el)
-                let k = exp(-pow(acos(min(1, simd_dot(d, key))) / 0.32, 2)) * 1.3
-                let r = exp(-pow(acos(min(1, simd_dot(d, rim))) / 0.25, 2)) * 0.7
+                let k = exp(-pow(acos(min(1, simd_dot(d, key))) / 0.32, 2)) * 1.1
+                    + exp(-pow(acos(min(1, simd_dot(d, key))) / 0.1, 2)) * 1.6
+                let r = exp(-pow(acos(min(1, simd_dot(d, rim))) / 0.25, 2)) * 0.6
+                    + exp(-pow(acos(min(1, simd_dot(d, rim))) / 0.08, 2)) * 1.0
                 c += SIMD3(repeating: k + r)
                 let i = (y * w + x) * 4
                 px[i] = UInt8(min(255, c.x * 255))

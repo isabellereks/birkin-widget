@@ -670,7 +670,7 @@ final class BagController: NSObject {
 
         let squash = Float(physics.squash.x) * 0.06
         let grow = 1 + Float(physics.hover.x) * 0.03
-        rig.bag.simdScale = SIMD3(grow * (1 + squash * 0.5), grow * (1 - squash), grow * (1 + squash * 0.5))
+        rig.bag.simdScale = SIMD3(grow * (1 + squash * 0.5) * BagRig.widthScale, grow * (1 - squash), grow * (1 + squash * 0.5))
 
         rig.setDust(Float(physics.dust.x), cordAngle: Float(physics.cloche.angle), roll: roll)
         rig.pose(open: Float(min(1, max(0, physics.flap.x))),
@@ -681,7 +681,9 @@ final class BagController: NSObject {
                  frontHandleTilt: Float(physics.frontHandle.x),
                  backHandleTilt: Float(physics.backHandle.x),
                  full: Float(max(0, physics.fullness.x)),
-                 flapFlex: Float(physics.flex.x))
+                 flapFlex: Float(physics.flex.x),
+                 lockLift: Float(physics.lockLift.x),
+                 clocheLift: Float(physics.clocheLift.x))
     }
 
     private func saveOrigin() {

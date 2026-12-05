@@ -78,6 +78,9 @@ struct BagPhysics {
     /// Dust bag: 0 wrapped, 1 off.
     var dust = Spring(x: 1)
     var dustTarget = 1.0
+    /// How far the padlock and clochette swing out from the front of the bag.
+    var lockLift = Spring()
+    var clocheLift = Spring()
     /// Angle the bag hangs at while held off-centre (set from the grab point).
     var grabTilt = 0.0
     /// Small give in the closed flap when the bag is jerked.
@@ -112,6 +115,7 @@ struct BagPhysics {
             && flap.isResting(at: flapTarget) && hover.isResting(at: hovering ? 1 : 0)
             && drop.isResting(at: dropTarget) && dust.isResting(at: dustTarget)
             && fullness.isResting(at: fullnessTarget) && flex.isResting(at: 0)
+            && lockLift.isResting(at: 0) && clocheLift.isResting(at: 0)
             && frontHandle.isResting(at: frontHandleTarget) && backHandle.isResting(at: backHandleTarget)
     }
 
@@ -186,10 +190,21 @@ struct BagPhysics {
             }
             // Padlock and clochette hang on ~8 cm leather straps: a slower,
             // well-damped swing, and they can't swing up past horizontal.
-            lock.step(length: 62 * scale, gravity: Self.gravity, pivotAccel: pivotAccel(radius: 60),
-                      damping: 3.6, dt: h)
-            cloche.step(length: 70 * scale, gravity: Self.gravity, pivotAccel: pivotAccel(radius: 60),
-                        damping: 3.2, dt: h)
+            // Different weights and strap lengths, so they move independently:
+            // the padlock is heavier and quicker, the clochette and key lazier.
+            lock.step(length: 52 * scale, gravity: Self.gravity, pivotAccel: pivotAccel(radius: 60),
+                      damping: 3.8, drag: 0.6, dt: h)
+            cloche.step(length: 82 * scale, gravity: Self.gravity, pivotAccel: pivotAccel(radius: 64),
+                        damping: 2.6, drag: 0.4, dt: h)
+            // They also swing out from the bag when it lurches, never into it.
+            lockLift.v += (-accel.dy * 0.00005 + abs(swing.velocity) * 0.25) * h
+            clocheLift.v += (-accel.dy * 0.00008 + abs(swing.velocity) * 0.35) * h
+            lockLift.step(to: 0, k: 95, c: 7, dt: h)
+            clocheLift.step(to: 0, k: 55, c: 4.5, dt: h)
+            if lockLift.x < 0 { lockLift.x = 0; lockLift.v = max(0, lockLift.v) * -0.3 }
+            if clocheLift.x < 0 { clocheLift.x = 0; clocheLift.v = max(0, clocheLift.v) * -0.3 }
+            lockLift.x = min(lockLift.x, 0.7)
+            clocheLift.x = min(clocheLift.x, 0.8)
             for i in 0..<2 {
                 var p = i == 0 ? lock : cloche
                 if abs(p.angle) > 0.9 {
@@ -250,6 +265,8 @@ struct BagPhysics {
         backHandle.v -= 1.0 * strength
         lock.velocity += 2.2 * strength
         cloche.velocity -= 1.6 * strength
+        lockLift.v += 1.2 * strength
+        clocheLift.v += 1.8 * strength
     }
 
     mutating func tap() {
