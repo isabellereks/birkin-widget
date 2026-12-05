@@ -114,9 +114,8 @@ final class BagRig {
         buildHardware()
         buildClochette()
         buildSideBands()
-        buildPleatFolds()
         buildDustBag()
-        //remapLeatherUVs()
+        remapLeatherUVs()
         bag.enumerateHierarchy { node, _ in node.categoryBitMask = Self.hitMask }
         bag.addChildNode(icons)
         bag.addChildNode(makeContactShadow())
@@ -391,7 +390,9 @@ final class BagRig {
     /// Depth at height y: falls in a straight line from base to top, so the
     /// sides read as a clean triangle.
     nonisolated private static func depth(_ y: Float) -> Float {
-        0.533 - (0.533 - 0.15) * min(1, max(0, y / 0.733))
+        let t = min(1, max(0, y / 0.733))
+        let bow = 0.022 * sin(min(1, y / 0.42) * .pi) * (1 - t)
+        return 0.533 - (0.533 - 0.15) * t + bow
     }
 
     nonisolated private static func pinch(_ y: Float) -> Float {
@@ -419,9 +420,9 @@ final class BagRig {
             let az = abs(p.z)
             let rise = smoothstep(0.18, 0.7, y)
             // Shallow flat-bottomed channel between two crisp fold lines.
-            let pleat = 0.011 * rise * (1 - smoothstep(0.02, 0.034, az))
-            let ridge = 0.0035 * rise * exp(-pow((az - 0.037) / 0.009, 2))
-            let creases = pleat - ridge
+            // One soft centre crease near the top, fading a third of the way down.
+            let crease = 0.007 * smoothstep(0.38, 0.72, y) * exp(-az * az / (0.014 * 0.014))
+            let creases = crease + 0.0035 * rise * exp(-az * az / (0.04 * 0.04))
             q.x += (p.x > 0 ? 1 : -1) * sideness * edge * (belly - creases)
         }
         let panel = 1 - sideness
@@ -577,7 +578,35 @@ final class BagRig {
             arc.addChildNode(handleNode)
             node.addChildNode(arc)
 
-            for x: Float in [-0.17, 0.17] {
+            for x: Float in [-0.17, 0.17] where side < 0 {
+                // Back: a stitched leather tab under each handle end, coming
+                // to a point below, like the real bag (no visible studs).
+                let p = NSBezierPath()
+                p.move(to: NSPoint(x: -0.027, y: 0.04))
+                p.line(to: NSPoint(x: 0.027, y: 0.04))
+                p.line(to: NSPoint(x: 0.027, y: -0.022))
+                p.line(to: NSPoint(x: 0, y: -0.07))
+                p.line(to: NSPoint(x: -0.027, y: -0.022))
+                p.close()
+                let shape = SCNShape(path: p, extrusionDepth: 0.008)
+                shape.chamferRadius = 0.0018
+                shape.materials = [trim]
+                let tab = SCNNode(geometry: shape)
+                tab.simdPosition = [x, 0.648, -0.142]
+                tab.simdEulerAngles = [atan(Float((0.533 - 0.15) / 2 / 0.733)), 0, 0]
+                node.addChildNode(tab)
+                var outline: [SIMD3<Float>] = []
+                outline.append([-0.02, 0.036, -0.0045])
+                outline.append([-0.02, -0.019, -0.0045])
+                outline.append([0, -0.058, -0.0045])
+                outline.append([0.02, -0.019, -0.0045])
+                outline.append([0.02, 0.036, -0.0045])
+                let st = Mesh.stitches(along: outline, normals: Array(repeating: [0, 0, -1], count: outline.count),
+                                       spacing: 0.009, length: 0.0065)
+                st.materials = [thread]
+                tab.addChildNode(SCNNode(geometry: st))
+            }
+            for x: Float in [-0.17, 0.17] where side > 0 {
                 let tab = box(0.06, 0.075, 0.01, chamfer: 0.004, material: trim)
                 tab.simdPosition = side > 0 ? [x, 0.69, 0.073] : [x, 0.662, -0.139]
                 node.addChildNode(tab)
@@ -809,7 +838,40 @@ final class BagRig {
                 stitch.materials = [thread]
                 bag.addChildNode(SCNNode(geometry: stitch))
             }
+            addBackTip(side: side, y: y, halfWidth: w, halfDepth: d)
         }
+    }
+
+    /// The side strap rounds the back corner and ends on the back panel in a
+    /// point, level with the handle tabs.
+    private func addBackTip(side: Float, y: Float, halfWidth w: Float, halfDepth d: Float) {
+        let L: Float = 0.1, h: Float = 0.028, tip: Float = 0.034, inset: Float = 0.008
+        let s = -side  // runs in from the edge toward the centre
+        let tab = NSBezierPath()
+        tab.move(to: NSPoint(x: 0, y: CGFloat(-h)))
+        tab.line(to: NSPoint(x: CGFloat(s * L), y: CGFloat(-h)))
+        tab.line(to: NSPoint(x: CGFloat(s * (L + tip)), y: 0))
+        tab.line(to: NSPoint(x: CGFloat(s * L), y: CGFloat(h)))
+        tab.line(to: NSPoint(x: 0, y: CGFloat(h)))
+        tab.close()
+        let shape = SCNShape(path: tab, extrusionDepth: 0.006)
+        shape.chamferRadius = 0.0015
+        shape.materials = [trim]
+        let node = SCNNode(geometry: shape)
+        let lean = atan(Float((0.533 - 0.15) / 2 / 0.733))
+        node.simdPosition = [side * (w - 0.004), y, -(d + 0.009)]
+        node.simdEulerAngles = [lean, 0, 0]
+        bag.addChildNode(node)
+        var outline: [SIMD3<Float>] = []
+        outline.append([0, -h + inset, -0.0035])
+        outline.append([s * L, -h + inset, -0.0035])
+        outline.append([s * (L + tip - inset * 1.6), 0, -0.0035])
+        outline.append([s * L, h - inset, -0.0035])
+        outline.append([0, h - inset, -0.0035])
+        let stitch = Mesh.stitches(along: outline, normals: Array(repeating: [0, 0, -1], count: outline.count),
+                                   spacing: 0.01, length: 0.007)
+        stitch.materials = [thread]
+        node.addChildNode(SCNNode(geometry: stitch))
     }
 
     /// The pleat's two folded edges: thin rolls of leather running down from
@@ -850,7 +912,14 @@ final class BagRig {
                   g.materials.contains(where: { leatherish.contains(ObjectIdentifier($0)) }),
                   let vs = g.sources(for: .vertex).first,
                   let ns = g.sources(for: .normal).first else { return }
-            let pos = Self.floats3(vs), nrm = Self.floats3(ns)
+            // Boxes, tubes and cylinders are stored as unit shapes and sized by
+            // SceneKit; bake their real dimensions in.
+            var size = SIMD3<Float>(1, 1, 1)
+            if let b = g as? SCNBox { size = [Float(b.width), Float(b.height), Float(b.length)] }
+            if let t = g as? SCNTube { size = [Float(t.outerRadius * 2), Float(t.height), Float(t.outerRadius * 2)] }
+            if let c = g as? SCNCylinder { size = [Float(c.radius * 2), Float(c.height), Float(c.radius * 2)] }
+            let pos = Self.floats3(vs).map { $0 * size }
+            let nrm = Self.floats3(ns).map { simd_normalize($0 / size) }
             guard pos.count == nrm.count, !pos.isEmpty else { return }
             let toBag = simd_mul(simd_inverse(bag.simdWorldTransform), node.simdWorldTransform)
             var uv: [SIMD2<Float>] = []
@@ -864,7 +933,9 @@ final class BagRig {
                 else { uv.append([p.x, -p.y]) }
             }
             let uvSource = SCNGeometrySource(textureCoordinates: uv.map { CGPoint(x: CGFloat($0.x), y: CGFloat($0.y)) })
-            let copy = SCNGeometry(sources: [vs, ns, uvSource], elements: g.elements)
+            let copy = SCNGeometry(sources: [SCNGeometrySource(vertices: pos.map { SCNVector3($0) }),
+                                             SCNGeometrySource(normals: nrm.map { SCNVector3($0) }), uvSource],
+                                   elements: g.elements)
             copy.materials = g.materials
             node.geometry = copy
         }
