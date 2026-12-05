@@ -210,16 +210,16 @@ enum Mesh {
     /// Saddle stitching: a row of tiny slanted raised stitches following a path.
     /// `normals` gives the surface normal at each path point.
     static func stitches(along path: [SIMD3<Float>], normals: [SIMD3<Float>],
-                         spacing: Float = 0.013, length: Float = 0.0085,
-                         width: Float = 0.0032, height: Float = 0.0022, slant: Float = 0.4) -> SCNGeometry {
+                         spacing: Float = 0.013, length: Float = 0.0105,
+                         width: Float = 0.0038, height: Float = 0.003, slant: Float = 0.4) -> SCNGeometry {
         stitchesMesh(along: path, normals: normals, spacing: spacing, length: length,
                      width: width, height: height, slant: slant).geometry()
     }
 
     /// `count` fixes the number of stitches (so two shapes can be blended).
     static func stitchesMesh(along path: [SIMD3<Float>], normals: [SIMD3<Float>],
-                             spacing: Float = 0.013, length: Float = 0.0085,
-                             width: Float = 0.0032, height: Float = 0.0022, slant: Float = 0.4,
+                             spacing: Float = 0.013, length: Float = 0.0105,
+                             width: Float = 0.0038, height: Float = 0.003, slant: Float = 0.4,
                              count fixedCount: Int? = nil) -> RawMesh {
         var pos: [SIMD3<Float>] = []
         var nrm: [SIMD3<Float>] = []
