@@ -22,6 +22,60 @@ macOS 14 or later. It updates itself from then on.
 
 Files go to `~/Library/Application Support/Birkin/Bag`. "Empty Bag" puts them back.
 
+## FAQ
+
+<details>
+<summary><b>How do I install it if I've never coded?</b></summary>
+
+1. Open **Terminal**: press <kbd>⌘</kbd> <kbd>Space</kbd>, type `Terminal`, press <kbd>Return</kbd>.
+2. Copy the line under **Install** above, paste it into Terminal and press <kbd>Return</kbd>.
+3. Wait for it to say "Installed". The bag appears on your desktop and a little bag icon appears in your menu bar.
+
+That's it. You can close Terminal.
+</details>
+
+<details>
+<summary><b>Where did the bag go?</b></summary>
+
+Click the little bag in your menu bar, then **Bring here**. If your menu bar is too full to show the icon, right-click anywhere on the bag instead.
+</details>
+
+<details>
+<summary><b>How do I change the colour, leather, bag or keychain?</b></summary>
+
+Double-click or right-click the bag (or click the menu bar icon). Pick a bag, keychain, colour, leather, hardware and stitching. Double-click a colour to fine-tune it.
+</details>
+
+<details>
+<summary><b>Are my files safe in the bag?</b></summary>
+
+Yes. Dropped files are moved into a folder on your Mac (`~/Library/Application Support/Birkin/Bag`), nothing is uploaded. **Empty bag** puts every file back where it came from.
+</details>
+
+<details>
+<summary><b>How do I make it start when I turn on my Mac?</b></summary>
+
+Open the settings (double-click the bag) and turn on **Open at login**.
+</details>
+
+<details>
+<summary><b>How do I update it?</b></summary>
+
+It updates itself. To check now, open the settings and click **Check for Updates**. Updates are signed, so it only ever installs real Birkin releases.
+</details>
+
+<details>
+<summary><b>How do I quit or uninstall it?</b></summary>
+
+Open the settings and click **Quit**. To uninstall, quit it, then drag **Birkin** from your Applications folder to the Bin. Empty the bag first if there's anything in it.
+</details>
+
+<details>
+<summary><b>"Birkin can't be opened" or it won't launch</b></summary>
+
+Run the install line again; it replaces the app with a fresh copy. Still stuck? [Open an issue](https://github.com/isabellereks/birkin-widget/issues).
+</details>
+
 ## Build
 
 ```sh
