@@ -34,13 +34,13 @@ final class BagRig {
     static let iconMask = 1 << 2
 
     /// Distance from the bottom of the bag to the top of the handles.
-    static let handleTop: Float = 1.27
+    static let handleTop: Float = 1.10
     /// Where the pivot sits in the scene.
     static let pivotBase = SIMD3<Float>(0, 0.5, 0)
     /// The front of the flap tilts back to follow the front panel.
     nonisolated static let dropTilt: Float = -0.27
-    /// The bag is drawn a touch narrower than its model, closer to a real B30.
-    nonisolated static let widthScale: Float = 0.93
+    /// Squeezes the model's width to a real B30's proportions (measured from photos).
+    nonisolated static let widthScale: Float = 0.98
     /// Where a falling file disappears, in bag space.
     static let mouth = SIMD3<Float>(0, 0.5, 0)
 
@@ -58,6 +58,8 @@ final class BagRig {
     private let backArc = SCNNode()
     private static let handleBase: Float = 0.69
     private static let handleBaseZ: Float = 0.05
+    /// Rolled handles ~1 cm across.
+    private static let handleRadius: Float = 0.0175
     private static let frontArcOrigin = SIMD3<Float>(0, 0.69, 0.05)
     private let flapHinge = SCNNode()
     private let dropHinge = SCNNode()
@@ -69,8 +71,16 @@ final class BagRig {
     /// gap when the flap folds back (the flap is part of the back panel).
     private let hingeStrip = SCNNode()
     private var sangleTips: [(node: SCNNode, side: Float)] = []
+    /// The lid's ends, bent down while it's closed and flattening as it lifts.
+    private var lidEnds: [(node: SCNNode, side: Float)] = []
     private var slotHoles: [SCNNode] = []
-    private let sangleRest = SIMD3<Float>(0, 0.744 - 0.125 * cos(0.27), 0.098 + 0.125 * sin(0.27))
+    /// How far down the front of the flap the sangles and the touret sit.
+    private static let sangleDrop: Float = 0.165
+    private static let touretDrop: Float = 0.18
+    /// The lid is flat across the middle; its ends bend down by this angle.
+    nonisolated private static let lidWing: CGFloat = 0.33
+    nonisolated private static let lidDroop: Float = 0.2
+    private let sangleRest = SIMD3<Float>(0, 0.744 - BagRig.sangleDrop * cos(0.27), 0.098 + BagRig.sangleDrop * sin(0.27))
     private let lockPivot = SCNNode()
     private let clochePivot = SCNNode()
 
@@ -94,8 +104,8 @@ final class BagRig {
     private var cords: [SCNNode] = []
 
     // Rest positions that move as the bag opens.
-    private let hingeRest = SIMD3<Float>(0, 0.744, -0.09)
-    private let touretRest = SIMD3<Float>(0, 0.744 - 0.14 * cos(0.27), 0.098 + 0.14 * sin(0.27))
+    private let hingeRest = SIMD3<Float>(0, 0.744, -0.062)
+    private let touretRest = SIMD3<Float>(0, 0.744 - BagRig.touretDrop * cos(0.27), 0.098 + BagRig.touretDrop * sin(0.27))
     /// Both hang from one leather loop round the handle leg: the clochette
     /// from its left side, the padlock from its right, side by side.
     /// Set from the actual handle shape, so the strap really wraps the handle.
@@ -104,7 +114,7 @@ final class BagRig {
     private var clocheRest = SIMD3<Float>(-0.177, 0.79, 0.11)
     private var lockRest = SIMD3<Float>(-0.152, 0.79, 0.11)
     /// Both rest against the sloped front panel (open or closed), so they lean out.
-    private let clocheRestTilt: Float = -0.38
+    private let clocheRestTilt: Float = -0.3
 
     let style: BagStyle
     /// The bag being drawn, when it isn't a Birkin.
@@ -351,7 +361,7 @@ final class BagRig {
             s.node.simdEulerAngles = [0, s.side * 0.26 * up, 0]
         }
         for t in sangleTips {
-            t.node.simdPosition = [t.side * 0.1 * aside, 0, 0]
+            t.node.simdPosition = [t.side * 0.2 * aside, 0, 0]
         }
         for hole in slotHoles { hole.isHidden = aside < 0.35 }
 
@@ -371,6 +381,8 @@ final class BagRig {
         hingeStrip.simdPosition = hingeRest + SIMD3(0, -0.012, 0.004 - 0.03 * mouth)
         flapHinge.simdEulerAngles = [Self.lidAngle(open: a) + flapFlex * (1 - lift), 0, 0]
         dropHinge.simdEulerAngles = [dropAngle, 0, 0]
+        let flatten = smoothstep(0.06, 0.35, a)
+        for end in lidEnds { end.node.simdEulerAngles = [0, 0, -end.side * Self.lidDroop * (1 - flatten)] }
 
         // 4. The gussets unfold and the panels part, taking the handles with them.
         for mesh in blended { mesh.set(mouth, full: full) }
@@ -497,20 +509,45 @@ final class BagRig {
 
     // MARK: - Body
 
-    /// Closed: the gussets fold in, narrowing the top to ~8 cm.
-    /// Width at height y: the sides flare out towards the base on a gentle
-    /// curve, about 8% wider at the bottom than under the flap.
+    /// Width at height y, measured from photos of real B30s: the sides flare
+    /// out low down (the leather slumps over the base), most of it in the
+    /// bottom quarter, then rise almost straight to ~90% of the base width
+    /// under the flap. The base seam tucks in just at the bottom.
     nonisolated private static func width(_ y: Float) -> Float {
-        let t = min(1, max(0, y / 0.733))
-        return 0.92 + 0.08 * pow(1 - t, 1.6)
+        let flare = 0.8995 + 0.15 * exp(-y / 0.1925)
+        let tuck = 0.06 * (1 - smoothstep(0, 0.07, y))
+        return flare - tuck
     }
 
-    /// Depth at height y: falls in a straight line from base to top, so the
-    /// sides read as a clean triangle.
+    /// Depth (front to back) every 0.077 up from the base, measured from side
+    /// photos: a bell, not a triangle. The gusset stays full through the lower
+    /// third, then folds in steeply to ~4 cm under the flap.
+    nonisolated private static let depthKnots: [Float] = [0.502, 0.528, 0.515, 0.482, 0.43, 0.376, 0.308, 0.236, 0.182, 0.14, 0.11]
+
     nonisolated private static func depth(_ y: Float) -> Float {
-        let t = min(1, max(0, y / 0.733))
-        let bow = 0.022 * sin(min(1, y / 0.42) * .pi) * (1 - t)
-        return 0.533 - (0.533 - 0.15) * t + bow
+        let k = depthKnots
+        let u = min(Float(k.count - 1) - 1e-4, max(0, y / 0.077))
+        let i = Int(u), t = u - Float(i)
+        let p0 = k[max(0, i - 1)], p1 = k[i], p2 = k[min(k.count - 1, i + 1)], p3 = k[min(k.count - 1, i + 2)]
+        // Catmull-Rom, so the panels stay smooth.
+        let a = 2 * p1, b = p2 - p0, c = 2 * p0 - 5 * p1 + 4 * p2 - p3, d = 3 * p1 - p0 - 3 * p2 + p3
+        return 0.5 * (a + b * t + c * t * t + d * t * t * t)
+    }
+
+    /// How far the front and back panels lean back at height y.
+    nonisolated private static func lean(_ y: Float) -> Float {
+        let e: Float = 0.012
+        return atan((depth(y - e) - depth(y + e)) / 2 / (2 * e))
+    }
+
+    /// The top line arches: beyond the flat middle of the lid the body's top
+    /// corners come down with the lid's ends, fading out toward the sangle.
+    nonisolated private static func arch(_ p: SIMD3<Float>) -> SIMD3<Float> {
+        let over = max(0, abs(p.x) - Float(lidWing))
+        guard over > 0 else { return p }
+        var q = p
+        q.y -= over * tan(lidDroop) * smoothstep(0.6, 0.733, p.y)
+        return q
     }
 
     nonisolated private static func pinch(_ y: Float) -> Float {
@@ -531,7 +568,7 @@ final class BagRig {
             let zf = min(1, abs(p.z) / hd)
             let middle = 1 - zf * zf
             // Belly: the lower gusset sags outward.
-            let belly = 0.012 * sin(min(1, y / 0.62) * .pi) * (1 - smoothstep(0.35, 0.62, y) * 0.6) * middle
+            let belly = 0.004 * sin(min(1, y / 0.62) * .pi) * (1 - smoothstep(0.35, 0.62, y) * 0.6) * middle
             // The pleat: a narrow inward fold down the middle of the gusset,
             // deepest at the top and dying out toward the base, with a soft
             // ridge either side of it.
@@ -580,9 +617,9 @@ final class BagRig {
 
     private func buildBody() {
         let body = BlendedMesh(
-            Mesh.bagBodyMesh(Self.closedSections, segments: 256, inset: 0.022, liningFrom: 0.42, relief: Self.relief),
-            Mesh.bagBodyMesh(Self.openSections, segments: 256, inset: 0.022, liningFrom: 0.42, relief: Self.relief),
-            full: Mesh.bagBodyMesh(Self.fullSections, segments: 256, inset: 0.022, liningFrom: 0.42, relief: Self.relief),
+            Mesh.bagBodyMesh(Self.closedSections, segments: 256, inset: 0.022, liningFrom: 0.42, relief: Self.relief, warp: Self.arch),
+            Mesh.bagBodyMesh(Self.openSections, segments: 256, inset: 0.022, liningFrom: 0.42, relief: Self.relief, warp: Self.arch),
+            full: Mesh.bagBodyMesh(Self.fullSections, segments: 256, inset: 0.022, liningFrom: 0.42, relief: Self.relief, warp: Self.arch),
             materials: [leather, interior])
         bag.addChildNode(body.node)
         blended.append(body)
@@ -600,12 +637,12 @@ final class BagRig {
                             let p = s.pinched([sx * s.w / 2 * c, sz * s.d / 2 * c])
                             let out = simd_normalize(SIMD3<Float>(p.x, 0, p.y))
                             if part == 0 {
-                                path.append(SIMD3(p.x, s.y, p.y) + out * 0.004)
+                                path.append(Self.arch(SIMD3(p.x, s.y, p.y) + out * 0.004))
                                 normals.append(out)
                             } else {
                                 // Just inside the seam, on the face of the panel.
                                 let inward = SIMD3<Float>(-sx * 0.016, 0, 0)
-                                path.append(SIMD3(p.x, s.y, p.y) + inward + SIMD3(0, 0, sz * (0.004 + s.bulge)))
+                                path.append(Self.arch(SIMD3(p.x, s.y, p.y) + inward + SIMD3(0, 0, sz * (0.004 + s.bulge))))
                                 normals.append([0, 0, sz])
                             }
                         }
@@ -623,8 +660,9 @@ final class BagRig {
 
         // Saddle stitching along the base of the front and back panels.
         for sz: Float in [-1, 1] {
+            let bx = Self.width(0.028) / 2 - 0.03, bz = sz * (Self.depth(0.028) / 2 + 0.003)
             let base = Mesh.stitches(
-                along: [[-0.47, 0.028, sz * 0.2685], [0.47, 0.028, sz * 0.2685]],
+                along: [[-bx, 0.028, bz], [bx, 0.028, bz]],
                 normals: [[0, 0, sz], [0, 0, sz]])
             base.materials = [thread]
             bag.addChildNode(SCNNode(geometry: base))
@@ -654,12 +692,15 @@ final class BagRig {
                 let a = Float(i) / Float(steps) * .pi
                 // Tall, rounded arch. The front handle comes up through the
                 // flap; the back one is stitched to the outside of the back panel.
-                let base: Float = side > 0 ? 0.69 : 0.655
+                let base: Float = side > 0 ? 0.69 : 0.67
                 let x = 0.167 * spow(cos(a), 0.8)
                 let y = base + (Self.handleTop - base) * spow(sin(a), 0.58)
+                // Seen from the side the two handles lean in towards each
+                // other, ~3 cm apart at the top, as on the real bag.
+                let lean = smoothstep(0.74, Self.handleTop, y)
                 let z = side > 0
-                    ? 0.05 + 0.07 * smoothstep(0.672, 0.705, y) + 0.006 * sin(a)
-                    : -(0.112 + 0.024 * (1 - smoothstep(0.655, 0.74, y)) + 0.008 * sin(a))
+                    ? 0.05 + 0.07 * smoothstep(0.672, 0.705, y) - 0.068 * lean
+                    : -(0.094 + 0.015 * (1 - smoothstep(0.67, 0.76, y)) - 0.044 * lean)
                 path.append([x, y, z])
             }
             if side > 0 {
@@ -683,14 +724,14 @@ final class BagRig {
                 clocheRest = loopCentre + SIMD3(-0.02, 0.006, -0.006)
                 lockRest = loopCentre + SIMD3(0.024, 0.006, -0.006)
             }
-            let handle = Mesh.tube(path, radius: 0.023, sides: 20)
+            let handle = Mesh.tube(path, radius: Self.handleRadius, sides: 20)
             handle.materials = [handleLeather]
             let handleNode = SCNNode(geometry: handle)
             // Drawn after the flap, so while the flap swings past (through the
             // slits on a real Birkin) it passes behind the handles cleanly.
             handleNode.renderingOrder = 20
             let arc = side > 0 ? frontArc : backArc
-            let pivot: SIMD3<Float> = side > 0 ? [0, Self.handleBase, Self.handleBaseZ] : [0, 0.655, -0.136]
+            let pivot: SIMD3<Float> = side > 0 ? [0, Self.handleBase, Self.handleBaseZ] : [0, 0.67, -0.109]
             arc.simdPosition = pivot
             handleNode.simdPosition = -pivot
             arc.addChildNode(handleNode)
@@ -700,25 +741,26 @@ final class BagRig {
                 // Back: a stitched leather tab under each handle end, coming
                 // to a point below, like the real bag (no visible studs).
                 let p = NSBezierPath()
-                p.move(to: NSPoint(x: -0.027, y: 0.04))
-                p.line(to: NSPoint(x: 0.027, y: 0.04))
-                p.line(to: NSPoint(x: 0.027, y: -0.022))
-                p.line(to: NSPoint(x: 0, y: -0.07))
-                p.line(to: NSPoint(x: -0.027, y: -0.022))
+                p.move(to: NSPoint(x: -0.036, y: 0.04))
+                p.line(to: NSPoint(x: 0.036, y: 0.04))
+                p.line(to: NSPoint(x: 0.04, y: -0.04))
+                p.line(to: NSPoint(x: 0, y: -0.086))
+                p.line(to: NSPoint(x: -0.04, y: -0.04))
                 p.close()
                 let shape = SCNShape(path: p, extrusionDepth: 0.008)
                 shape.chamferRadius = 0.0018
                 shape.materials = [trim]
                 let tab = SCNNode(geometry: shape)
-                tab.simdPosition = [x, 0.648, -0.142]
-                tab.simdEulerAngles = [atan(Float((0.533 - 0.15) / 2 / 0.733)), 0, 0]
+                let tabY: Float = 0.64
+                tab.simdPosition = [x, tabY, -(Self.depth(tabY) / 2 + 0.007 + 0.0045)]
+                tab.simdEulerAngles = [Self.lean(tabY), 0, 0]
                 node.addChildNode(tab)
                 var outline: [SIMD3<Float>] = []
-                outline.append([-0.02, 0.036, -0.0045])
-                outline.append([-0.02, -0.019, -0.0045])
-                outline.append([0, -0.058, -0.0045])
-                outline.append([0.02, -0.019, -0.0045])
-                outline.append([0.02, 0.036, -0.0045])
+                outline.append([-0.028, 0.036, -0.0045])
+                outline.append([-0.031, -0.036, -0.0045])
+                outline.append([0, -0.072, -0.0045])
+                outline.append([0.031, -0.036, -0.0045])
+                outline.append([0.028, 0.036, -0.0045])
                 let st = Mesh.stitches(along: outline, normals: Array(repeating: [0, 0, -1], count: outline.count),
                                        spacing: 0.009, length: 0.0065)
                 st.materials = [thread]
@@ -767,21 +809,31 @@ final class BagRig {
     private func buildFlap() {
         flapHinge.simdPosition = hingeRest
         bag.addChildNode(flapHinge)
-        let strip = box(0.97, 0.034, 0.03, chamfer: 0.008, material: trim)
+        let wing = Float(Self.lidWing)
+        let strip = box(CGFloat(2 * wing), 0.034, 0.03, chamfer: 0.008, material: trim)
         hingeStrip.addChildNode(strip)
+        // Its ends bend down with the lid's.
+        for side: Float in [-1, 1] {
+            let bend = SCNNode()
+            bend.simdPosition = [side * wing, 0, 0]
+            bend.simdEulerAngles = [0, 0, -side * Self.lidDroop]
+            let end = box(0.475 - CGFloat(wing) + 0.008, 0.034, 0.03, chamfer: 0.008, material: trim)
+            end.simdPosition = [side * (0.475 - wing - 0.008) / 2, 0, 0]
+            bend.addChildNode(end)
+            hingeStrip.addChildNode(bend)
+        }
         hingeStrip.simdPosition = hingeRest + SIMD3(0, -0.012, 0.004)
         bag.addChildNode(hingeStrip)
 
         // Lid. Cut with notches where the front handle comes through and slots
         // for the back handle, and angled ears at the front corners.
-        // Drawn in (x, distance from hinge), then laid flat.
-        let depth: CGFloat = 0.196, half: CGFloat = 0.48
+        // Drawn in (x, distance from hinge), then laid flat. Its ends fold
+        // down over the gussets, so the top line arches like the real bag's.
+        let depth: CGFloat = 0.168, half: CGFloat = 0.47
         let lidPath = NSBezierPath()
-        lidPath.move(to: NSPoint(x: -half, y: 0))
-        lidPath.line(to: NSPoint(x: half, y: 0))
-        // Right ear, angled up into the front edge.
-        lidPath.line(to: NSPoint(x: half, y: depth - 0.075))
-        lidPath.line(to: NSPoint(x: 0.4, y: depth))
+        lidPath.move(to: NSPoint(x: -Self.lidWing, y: 0))
+        lidPath.line(to: NSPoint(x: Self.lidWing, y: 0))
+        lidPath.line(to: NSPoint(x: Self.lidWing, y: depth))
         // Right notch, centre tab, left notch.
         for (outer, inner) in [(CGFloat(0.31), CGFloat(0.23)), (-0.23, -0.31)] {
             lidPath.line(to: NSPoint(x: outer, y: depth))
@@ -791,23 +843,47 @@ final class BagRig {
                           controlPoint2: NSPoint(x: inner, y: depth - 0.065))
             lidPath.line(to: NSPoint(x: inner, y: depth))
         }
-        // Left ear.
-        lidPath.line(to: NSPoint(x: -0.4, y: depth))
-        lidPath.line(to: NSPoint(x: -half, y: depth - 0.075))
+        lidPath.line(to: NSPoint(x: -Self.lidWing, y: depth))
         lidPath.close()
         // Slot for the touret.
         lidPath.append(Self.rect(NSRect(x: -0.026, y: depth - 0.034, width: 0.052, height: 0.012), radius: 0.004))
         let lid = cutPiece(lidPath, outer: flapTrim, inner: flapInterior, outerIsPositiveZ: false)
         lid.simdEulerAngles = [.pi / 2, 0, 0]
         flapHinge.addChildNode(lid)
-        let lidStitch = Mesh.stitches(
-            along: [[-0.466, 0.0105, 0.15], [-0.466, 0.0105, 0.012], [0.466, 0.0105, 0.012], [0.466, 0.0105, 0.15]]
-                .map { SIMD3<Float>($0[0], $0[1], $0[2]) },
-            normals: Array(repeating: [0, 1, 0], count: 4))
+        let lidStitch = Mesh.stitches(along: [[-wing, 0.0105, 0.012], [wing, 0.0105, 0.012]],
+                                      normals: Array(repeating: [0, 1, 0], count: 2))
         lidStitch.materials = [thread]
         let lidStitchNode = SCNNode(geometry: lidStitch)
         lidStitchNode.renderingOrder = 5
         flapHinge.addChildNode(lidStitchNode)
+        // The ends, each with an angled ear at the front corner, bent down.
+        let span = half - Self.lidWing
+        for side: CGFloat in [-1, 1] {
+            let hinge = SCNNode()
+            hinge.simdPosition = [Float(side) * wing, 0, 0]
+            hinge.simdEulerAngles = [0, 0, -Float(side) * Self.lidDroop]
+            flapHinge.addChildNode(hinge)
+            lidEnds.append((hinge, Float(side)))
+            let p = NSBezierPath()
+            p.move(to: NSPoint(x: -side * 0.004, y: 0))
+            p.line(to: NSPoint(x: side * span, y: 0))
+            p.line(to: NSPoint(x: side * span, y: depth - 0.075))
+            p.line(to: NSPoint(x: side * (span - 0.07), y: depth))
+            p.line(to: NSPoint(x: -side * 0.004, y: depth))
+            p.close()
+            let end = cutPiece(p, outer: flapTrim, inner: flapInterior, outerIsPositiveZ: false)
+            end.simdEulerAngles = [.pi / 2, 0, 0]
+            hinge.addChildNode(end)
+            let e = Float(side) * Float(span - 0.014)
+            let st = Mesh.stitches(along: [[0, 0.0105, 0.012], [e, 0.0105, 0.012], [e, 0.0105, 0.14]],
+                                   normals: Array(repeating: [0, 1, 0], count: 3))
+            st.materials = [thread]
+            let stNode = SCNNode(geometry: st)
+            stNode.renderingOrder = 5
+            hinge.addChildNode(stNode)
+        }
+        // How far the front edge drops at the very ends.
+        let sag = CGFloat(Float(span) * sin(Self.lidDroop))
 
         // Front of the flap (~8 cm), hinged along the lid's front edge, with
         // rounded bottom corners and the slot the touret comes up through.
@@ -815,17 +891,19 @@ final class BagRig {
         flapHinge.addChildNode(dropHinge)
         let dropPath = NSBezierPath()
         let tabs: [(CGFloat, CGFloat)] = [(-0.41, -0.215), (-0.125, 0.125), (0.215, 0.41)]
-        let band: CGFloat = -0.14, tabBottom: CGFloat = -0.255, cut: CGFloat = 0.024
-        dropPath.move(to: NSPoint(x: -half, y: 0))
-        dropPath.line(to: NSPoint(x: -half, y: band + 0.02))
-        dropPath.line(to: NSPoint(x: -half + 0.04, y: band))
+        let band: CGFloat = -0.14, tabBottom: CGFloat = -0.25, cut: CGFloat = 0.024
+        dropPath.move(to: NSPoint(x: -half, y: -sag))
+        dropPath.line(to: NSPoint(x: -half, y: -0.075))
+        dropPath.line(to: NSPoint(x: -0.41, y: band))
         for (index, (x0, x1)) in tabs.enumerated() {
             if index > 0 {
                 // Pointed leather tab under each handle hole.
                 let mid = (tabs[index - 1].1 + x0) / 2
-                dropPath.line(to: NSPoint(x: mid - 0.026, y: band))
-                dropPath.line(to: NSPoint(x: mid, y: band - 0.05))
-                dropPath.line(to: NSPoint(x: mid + 0.026, y: band))
+                dropPath.line(to: NSPoint(x: mid - 0.028, y: band))
+                dropPath.line(to: NSPoint(x: mid - 0.028, y: band - 0.075))
+                dropPath.line(to: NSPoint(x: mid, y: tabBottom + 0.006))
+                dropPath.line(to: NSPoint(x: mid + 0.028, y: band - 0.075))
+                dropPath.line(to: NSPoint(x: mid + 0.028, y: band))
             }
             dropPath.line(to: NSPoint(x: x0, y: band))
             dropPath.line(to: NSPoint(x: x0, y: tabBottom + cut))
@@ -834,11 +912,13 @@ final class BagRig {
             dropPath.line(to: NSPoint(x: x1, y: tabBottom + cut))
             dropPath.line(to: NSPoint(x: x1, y: band))
         }
-        dropPath.line(to: NSPoint(x: half - 0.04, y: band))
-        dropPath.line(to: NSPoint(x: half, y: band + 0.02))
-        dropPath.line(to: NSPoint(x: half, y: 0))
+        dropPath.line(to: NSPoint(x: 0.41, y: band))
+        dropPath.line(to: NSPoint(x: half, y: -0.075))
+        dropPath.line(to: NSPoint(x: half, y: -sag))
+        dropPath.line(to: NSPoint(x: Self.lidWing, y: 0))
+        dropPath.line(to: NSPoint(x: -Self.lidWing, y: 0))
         dropPath.close()
-        dropPath.append(Self.rect(NSRect(x: -0.026, y: -0.166, width: 0.052, height: 0.052), radius: 0.006))
+        dropPath.append(Self.rect(NSRect(x: -0.026, y: -CGFloat(Self.touretDrop) - 0.026, width: 0.052, height: 0.052), radius: 0.006))
         for cx in [CGFloat(-0.167), 0.167] {
             dropPath.append(NSBezierPath(ovalIn: NSRect(x: cx - 0.03, y: -0.068, width: 0.06, height: 0.056)))
         }
@@ -856,8 +936,10 @@ final class BagRig {
             node.renderingOrder = 5
             dropHinge.addChildNode(node)
         }
-        var dropStitchPath: [SIMD3<Float>] = [[-0.466, -0.012, 0.0105], [0.466, -0.012, 0.0105]]
-        let dropStitch = Mesh.stitches(along: dropStitchPath, normals: [[0, 0, 1], [0, 0, 1]])
+        let endSag = -0.012 - Float(sag) * 0.9
+        var dropStitchPath: [SIMD3<Float>] = [[-0.456, endSag, 0.0105], [-wing, -0.012, 0.0105],
+                                              [wing, -0.012, 0.0105], [0.456, endSag, 0.0105]]
+        let dropStitch = Mesh.stitches(along: dropStitchPath, normals: Array(repeating: [0, 0, 1], count: 4))
         for (x0, x1) in tabs {
             let i: Float = 0.012, z: Float = 0.0105
             let l = Float(x0) + i, r = Float(x1) - i
@@ -885,9 +967,9 @@ final class BagRig {
         for side: Float in [-1, 1] {
             // Pivot at the side of the flap, where the sangle wraps round.
             let sangle = SCNNode()
-            let base = SIMD3<Float>(side * 0.48, -0.015, 0.0145)
-            let front = box(0.46, 0.056, 0.008, chamfer: 0.0035, material: trim)
-            front.simdPosition = [side * -0.23, 0, 0]
+            let base = SIMD3<Float>(side * 0.462, -0.015, 0.0145)
+            let front = box(0.444, 0.056, 0.008, chamfer: 0.0035, material: trim)
+            front.simdPosition = [side * -0.222, 0, 0]
             sangle.addChildNode(front)
             // Wraps round the corner and runs back along the side, tucking into
             // the gusset's fold.
@@ -896,7 +978,7 @@ final class BagRig {
             sangle.addChildNode(wrap)
             for dy: Float in [-0.021, 0.021] {
                 let row = Mesh.stitches(
-                    along: [[side * -0.43, dy, 0.0045], [side * -0.006, dy, 0.0045]].map { SIMD3<Float>($0[0], $0[1], $0[2]) },
+                    along: [[side * -0.415, dy, 0.0045], [side * -0.006, dy, 0.0045]].map { SIMD3<Float>($0[0], $0[1], $0[2]) },
                     normals: [[0, 0, 1], [0, 0, 1]], spacing: 0.011, length: 0.0075)
                 row.materials = [thread]
                 sangle.addChildNode(SCNNode(geometry: row))
@@ -907,16 +989,16 @@ final class BagRig {
             let tip = SCNNode()
             sangle.addChildNode(tip)
             sangleTips.append((tip, side))
-            let plate = box(0.098, 0.05, 0.0045, chamfer: 0.002, material: metal)
-            plate.simdPosition = [side * -0.48, 0, plateZ]
+            let plate = box(0.188, 0.05, 0.0045, chamfer: 0.002, material: metal)
+            plate.simdPosition = [side * -0.462 - (side > 0 ? 0 : 0.008), 0, plateZ]
             tip.addChildNode(plate)
             let hole = box(0.03, 0.009, 0.001, chamfer: 0.0004, material: slot)
-            hole.simdPosition = [side * -0.48, 0, plateZ + 0.0025]
+            hole.simdPosition = [side * -0.462, 0, plateZ + 0.0025]
             tip.addChildNode(hole)
             slotHoles.append(hole)
             // Slim gold bar further out along the strap.
             let bar = box(0.015, 0.078, 0.01, chamfer: 0.004, material: metal)
-            bar.simdPosition = [side * -0.18, 0.002, 0.008]
+            bar.simdPosition = [side * -0.162, 0.002, 0.008]
             sangle.addChildNode(bar)
             sangle.simdPosition = base
             sangleFrame.addChildNode(sangle)
@@ -928,7 +1010,7 @@ final class BagRig {
     /// that runs back and disappears into the gusset's fold.
     private func buildSideBands() {
         // Exactly the height of the front strap where it wraps the corner.
-        let y: Float = 0.744 - 0.125 * cos(0.27) - 0.015
+        let y: Float = 0.744 - Self.sangleDrop * cos(0.27) - 0.015
         let w = Self.width(y) / 2, d = Self.depth(y) / 2, pinch = Self.pinch(y)
         func surface(_ z: Float, flat: Bool = false) -> Float {
             let zf = min(0.999, abs(z) / d)
@@ -944,8 +1026,8 @@ final class BagRig {
             for i in 0...n {
                 let z = (d - 0.004) * (1 - 2 * Float(i) / Float(n))
                 let x = surface(min(abs(z), d - 0.001), flat: true)
-                outer.append([side * (x + 0.0105), y, z])
-                inner.append([side * (x + 0.005), y, z])
+                outer.append([side * (x + 0.0085), y, z])
+                inner.append([side * (x + 0.003), y, z])
             }
             let strap = Self.ribbon(outer: outer, inner: inner, height: 0.056, outward: [side, 0, 0])
             strap.materials = [trim]
@@ -964,7 +1046,7 @@ final class BagRig {
     /// The side strap rounds the back corner and ends on the back panel in a
     /// point, level with the handle tabs.
     private func addBackTip(side: Float, y: Float, halfWidth w: Float, halfDepth d: Float) {
-        let L: Float = 0.1, h: Float = 0.028, tip: Float = 0.034, inset: Float = 0.008
+        let L: Float = 0.145, h: Float = 0.028, tip: Float = 0.04, inset: Float = 0.008
         let s = -side  // runs in from the edge toward the centre
         let tab = NSBezierPath()
         tab.move(to: NSPoint(x: 0, y: CGFloat(-h)))
@@ -977,9 +1059,8 @@ final class BagRig {
         shape.chamferRadius = 0.0015
         shape.materials = [trim]
         let node = SCNNode(geometry: shape)
-        let lean = atan(Float((0.533 - 0.15) / 2 / 0.733))
         node.simdPosition = [side * (w - 0.004), y, -(d + 0.009)]
-        node.simdEulerAngles = [lean, 0, 0]
+        node.simdEulerAngles = [Self.lean(y), 0, 0]
         bag.addChildNode(node)
         var outline: [SIMD3<Float>] = []
         outline.append([0, -h + inset, -0.0035])
@@ -1148,7 +1229,7 @@ final class BagRig {
         frontArc.addChildNode(lockPivot)
         // A narrow leather loop: two layers, the back one a touch shorter,
         // folded round the shackle at the bottom.
-        for (dz, len) in [(Float(0.0045), Float(0.284)), (Float(-0.0005), Float(0.284))] {
+        for (dz, len) in [(Float(0.0045), Float(0.33)), (Float(-0.0005), Float(0.33))] {
             let layer = box(0.01, CGFloat(len), 0.0032, chamfer: 0.0015, material: trim)
             layer.simdPosition = [0, -len / 2, 0.03 + dz]
             lockPivot.addChildNode(layer)
@@ -1157,7 +1238,7 @@ final class BagRig {
         fold.radialSegmentCount = 16
         fold.materials = [trim]
         let foldNode = SCNNode(geometry: fold)
-        foldNode.simdPosition = [0, -0.284, 0.032]
+        foldNode.simdPosition = [0, -0.33, 0.032]
         foldNode.simdEulerAngles = [0, 0, .pi / 2]
         lockPivot.addChildNode(foldNode)
         // Tall U shackle, then a tall block body with a band of horizontal
@@ -1165,19 +1246,19 @@ final class BagRig {
         var shacklePath: [SIMD3<Float>] = []
         for i in 0...40 {
             let ang = Float.pi * Float(i) / 40
-            shacklePath.append([0.018 * cos(ang), -0.29 + 0.018 * sin(ang), 0.03])
+            shacklePath.append([0.018 * cos(ang), -0.336 + 0.018 * sin(ang), 0.03])
         }
-        shacklePath.insert([0.018, -0.326, 0.03], at: 0)
-        shacklePath.append([-0.018, -0.326, 0.03])
+        shacklePath.insert([0.018, -0.372, 0.03], at: 0)
+        shacklePath.append([-0.018, -0.372, 0.03])
         let shackle = Mesh.tube(shacklePath, radius: 0.0066, sides: 24)
         shackle.materials = [metal]
         lockPivot.addChildNode(SCNNode(geometry: shackle))
         let lockBody = box(0.064, 0.07, 0.03, chamfer: 0.006, material: metal)
-        lockBody.simdPosition = [0, -0.355, 0.03]
+        lockBody.simdPosition = [0, -0.401, 0.03]
         lockPivot.addChildNode(lockBody)
         for i in 0..<6 {
             let ridge = box(0.056, 0.0028, 0.003, chamfer: 0.0012, material: metal)
-            ridge.simdPosition = [0, -0.34 - Float(i) * 0.0062, 0.0455]
+            ridge.simdPosition = [0, -0.386 - Float(i) * 0.0062, 0.0455]
             lockPivot.addChildNode(ridge)
         }
     }
@@ -1192,7 +1273,7 @@ final class BagRig {
 
     /// A leather band wrapped snugly round the handle leg.
     private func handleLoop() -> SCNNode {
-        let band = SCNTube(innerRadius: 0.0232, outerRadius: 0.0262, height: 0.02)
+        let band = SCNTube(innerRadius: CGFloat(Self.handleRadius) + 0.0002, outerRadius: CGFloat(Self.handleRadius) + 0.0032, height: 0.02)
         band.radialSegmentCount = 32
         band.materials = [trim]
         let node = SCNNode(geometry: band)
@@ -1215,8 +1296,8 @@ final class BagRig {
         addHandleLoop(at: loopCentre)
         // Doubled strap, its two layers parting slightly where they enter the bell.
         for (dz, tilt) in [(Float(0.004), Float(-0.012)), (Float(-0.0015), Float(0.01))] {
-            let layer = box(0.018, 0.23, 0.0032, chamfer: 0.0015, material: trim)
-            layer.simdPosition = [0, -0.115, 0.03 + dz]
+            let layer = box(0.018, 0.275, 0.0032, chamfer: 0.0015, material: trim)
+            layer.simdPosition = [0, -0.1375, 0.03 + dz]
             layer.simdEulerAngles = [tilt, 0, 0]
             clochePivot.addChildNode(layer)
         }
@@ -1234,7 +1315,7 @@ final class BagRig {
         ], segments: 32, uvScale: 1)
         bell.materials = [leather, leather]
         let bellNode = SCNNode(geometry: bell)
-        bellNode.simdPosition = [0, -0.305, 0.03]
+        bellNode.simdPosition = [0, -0.35, 0.03]
         clochePivot.addChildNode(bellNode)
         let stitch = Mesh.stitches(
             along: [[-0.033, -0.07, 0.0155], [-0.031, 0.03, 0.0145], [0, 0.07, 0.013], [0.031, 0.03, 0.0145], [0.033, -0.07, 0.0155]]
@@ -1269,7 +1350,7 @@ final class BagRig {
         bar(0.016, 0.009, 0.0105, -0.0815, 0.0016)  // bit, lower tooth
         bar(0.012, 0.008, 0.0085, -0.069, 0.0016)   // bit, upper tooth
         // Tucked right up inside the clochette, as on a real bag.
-        key.simdPosition = [0, -0.262, 0.03]
+        key.simdPosition = [0, -0.307, 0.03]
         key.simdEulerAngles = [0, 0, 0.05]
         key.simdScale = [1.25, 1.25, 1.25]
         clochePivot.addChildNode(key)

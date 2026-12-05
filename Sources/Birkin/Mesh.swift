@@ -147,7 +147,8 @@ enum Mesh {
     }
 
     static func bagBodyMesh(_ sections: [Section], segments: Int, inset: Float, liningFrom: Float,
-                            relief: ((SIMD3<Float>) -> SIMD3<Float>)? = nil) -> RawMesh {
+                            relief: ((SIMD3<Float>) -> SIMD3<Float>)? = nil,
+                            warp: ((SIMD3<Float>) -> SIMD3<Float>)? = nil) -> RawMesh {
         let cols = segments + 1
         var pos: [SIMD3<Float>] = []
         var uv: [SIMD2<Float>] = []
@@ -185,6 +186,8 @@ enum Mesh {
             Section(y: $0.y, w: $0.w - 2 * inset, d: $0.d - 2 * inset, n: $0.n, pinch: $0.pinch)
         }
         let liningStart = addRings(lining)
+        // A shape change that moves shell and lining together.
+        if let warp { for i in outerStart..<pos.count { pos[i] = warp(pos[i]) } }
         var inner = grid(start: liningStart, rows: lining.count)
         orient(&inner, pos) { p in [-p.x, 0, -p.z] }
 
