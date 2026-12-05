@@ -643,8 +643,11 @@ final class BagRig {
             let front = box(0.46, 0.056, 0.008, chamfer: 0.0035, material: trim)
             front.simdPosition = [side * -0.23, 0, 0]
             sangle.addChildNode(front)
-            let wrap = box(0.008, 0.056, 0.07, chamfer: 0.0035, material: trim)
-            wrap.simdPosition = [side * 0.004, 0, -0.031]
+            // Wraps round the corner and runs back along the side, tucking into
+            // the gusset's fold.
+            let wrap = box(0.008, 0.056, 0.16, chamfer: 0.0035, material: trim)
+            wrap.simdPosition = [side * -0.04, 0, -0.075]
+            wrap.simdEulerAngles = [0, side * 0.3, 0]
             sangle.addChildNode(wrap)
             for dy: Float in [-0.021, 0.021] {
                 let row = Mesh.stitches(
