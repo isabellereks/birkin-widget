@@ -32,6 +32,7 @@ final class BagModel: ObservableObject {
         guard let v = (defaults.dictionary(forKey: Keys.tints) as? [String: [Double]])?[id], v.count == 2 else { return .none }
         return Tint(hue: v[0], intensity: v[1])
     }
+    @Published var style: BagStyle { didSet { defaults.set(style.rawValue, forKey: Keys.style) } }
     @Published var texture: LeatherTexture { didSet { defaults.set(texture.rawValue, forKey: Keys.texture) } }
     @Published var hardware: Hardware { didSet { defaults.set(hardware.rawValue, forKey: Keys.hardware) } }
     @Published var stitching: Stitching { didSet { defaults.set(stitching.rawValue, forKey: Keys.stitching) } }
@@ -56,6 +57,7 @@ final class BagModel: ObservableObject {
     private enum Keys {
         static let leather = "leather"
         static let tints = "tints"
+        static let style = "style"
         static let texture = "texture"
         static let hardware = "hardware"
         static let stitching = "stitching"
@@ -68,6 +70,7 @@ final class BagModel: ObservableObject {
     init() {
         leather = Leather.with(id: defaults.string(forKey: Keys.leather))
         tint = Self.loadTint(Leather.with(id: defaults.string(forKey: Keys.leather)).id, defaults)
+        style = BagStyle.with(id: defaults.string(forKey: Keys.style))
         texture = LeatherTexture(rawValue: defaults.string(forKey: Keys.texture) ?? "") ?? .togo
         hardware = Hardware(rawValue: defaults.string(forKey: Keys.hardware) ?? "") ?? .gold
         stitching = Stitching(rawValue: defaults.string(forKey: Keys.stitching) ?? "") ?? .toneOnTone

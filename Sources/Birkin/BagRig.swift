@@ -106,15 +106,46 @@ final class BagRig {
     /// Both rest against the sloped front panel (open or closed), so they lean out.
     private let clocheRestTilt: Float = -0.38
 
-    init() {
+    let style: BagStyle
+    /// The bag being drawn, when it isn't a Birkin.
+    private let design: BagDesign?
+    /// The bag's own scale (proportions of the Birkin size, or the design's
+    /// display scale). The controller multiplies its squash and hover into this.
+    let baseScale: SIMD3<Float>
+    /// Where dropped files start falling from and vanish, in bag space.
+    let dropStartY: Float
+    let mouthY: Float
+
+    init(style: BagStyle = .birkin30) {
+        self.style = style
+        design = BagDesigns.make(style)
+        let hang: Float
+        if let design {
+            baseScale = SIMD3(repeating: design.displayScale)
+            hang = design.hangTop * design.displayScale
+            dropStartY = design.dropStartY
+            mouthY = design.mouthY
+        } else {
+            baseScale = style.birkinProportions * SIMD3(Self.widthScale, 1, 1)
+            hang = Self.handleTop * baseScale.y
+            dropStartY = 1.2
+            mouthY = 0.3
+        }
         setUpScene()
+        bag.simdPosition = [0, -hang, 0]
+        bag.simdScale = baseScale
         setUpMaterials()
-        buildBody()
-        buildHandles()
-        buildFlap()
-        buildHardware()
-        buildClochette()
-        buildSideBands()
+        if let design {
+            design.build(BagKit(root: bag, leather: leather, trim: trim, handleLeather: handleLeather,
+                                interior: interior, flapInterior: flapInterior, metal: metal, edge: edge, thread: thread))
+        } else {
+            buildBody()
+            buildHandles()
+            buildFlap()
+            buildHardware()
+            buildClochette()
+            buildSideBands()
+        }
         buildDustBag()
         // Extruded shapes are only tessellated when first drawn: draw once,
         // tiny and off screen, so their real vertices can be re-mapped too.
@@ -284,6 +315,12 @@ final class BagRig {
     func pose(open a: Float, dropAngle: Float, lockAngle: Float, clocheAngle: Float, roll: Float,
               frontHandleTilt: Float = 0, backHandleTilt: Float = 0, full: Float = 0, flapFlex: Float = 0,
               lockLift: Float = 0, clocheLift: Float = 0) {
+        if let design {
+            design.pose(BagPose(open: a, roll: roll, lockAngle: lockAngle, clocheAngle: clocheAngle,
+                                lockLift: lockLift, clocheLift: clocheLift, frontHandleTilt: frontHandleTilt,
+                                backHandleTilt: backHandleTilt, full: full, flapFlex: flapFlex))
+            return
+        }
         let twist = smoothstep(0.0, 0.12, a)
         let lift = smoothstep(0.2, 0.6, a)
         let mouth = smoothstep(0.35, 0.95, a)
@@ -990,7 +1027,8 @@ final class BagRig {
             .reduce(into: []) { $0.insert($1) }
         bag.enumerateHierarchy { node, _ in
             guard let g = node.geometry,
-                  g is SCNBox || g is SCNShape || g is SCNTube || g is SCNCylinder,
+                  g is SCNBox || g is SCNShape || g is SCNTube || g is SCNCylinder
+                    || (design != nil && g.sources(for: .texcoord).isEmpty),
                   g.materials.contains(where: { leatherish.contains(ObjectIdentifier($0)) }),
                   let vs = g.sources(for: .vertex).first,
                   let ns = g.sources(for: .normal).first else { return }

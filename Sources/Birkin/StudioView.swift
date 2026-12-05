@@ -22,6 +22,7 @@ struct StudioView: View {
 
     var body: some View {
         VStack(spacing: 10) {
+            bags.padding(.horizontal, 12).padding(.vertical, 10).background(LiquidGlass(cornerRadius: 26))
             colors.padding(14).background(LiquidGlass(cornerRadius: 26))
             textures.padding(.horizontal, 12).padding(.vertical, 10).background(LiquidGlass(cornerRadius: 30))
             hardware.background(LiquidGlass(cornerRadius: 26))
@@ -38,6 +39,50 @@ struct StudioView: View {
 
     private func grid(_ count: Int) -> [GridItem] {
         Array(repeating: GridItem(.flexible(), spacing: 0), count: count)
+    }
+
+    // MARK: Bag
+
+    private var bags: some View {
+        VStack(spacing: 8) {
+            LazyVGrid(columns: grid(max(5, BagStyle.families.count)), spacing: 0) {
+                ForEach(BagStyle.families) { family in
+                    Enamel(selected: family == model.style.family) {
+                        ZStack {
+                            Circle().fill(.white.opacity(0.55))
+                            BagGlyph(family: family)
+                                .fill(Color(nsColor: model.bagColor))
+                                .overlay(BagGlyph(family: family).stroke(.black.opacity(0.18), lineWidth: 0.5))
+                                .padding(5)
+                        }
+                    }
+                    .onTapGesture {
+                        guard family != model.style.family else { return }
+                        select { model.style = family.defaultStyle }
+                    }
+                    .help(family.name)
+                }
+            }
+            // Measured with every row showing (see StudioPanelController).
+            if model.style.family == .birkin || adjusting {
+                HStack(spacing: 6) {
+                    ForEach(BagStyle.birkinSizes) { size in
+                        let on = size == model.style
+                        Text("\(size.birkinSize ?? 0)")
+                            .font(.system(size: 11, weight: on ? .semibold : .regular).monospacedDigit())
+                            .foregroundStyle(on ? .primary : .secondary)
+                            .frame(maxWidth: .infinity, minHeight: 22)
+                            .background(Capsule().fill(.white.opacity(on ? 0.5 : 0)))
+                            .overlay(Capsule().strokeBorder(.white.opacity(on ? 0.6 : 0), lineWidth: 0.5))
+                            .contentShape(Capsule())
+                            .onTapGesture { select { model.style = size } }
+                            .help(size.name)
+                    }
+                }
+                .padding(.horizontal, 4)
+                .transition(.opacity)
+            }
+        }
     }
 
     // MARK: Colour & leather
@@ -646,5 +691,53 @@ final class StudioPanelController {
     private func removeMonitors() {
         monitors.forEach(NSEvent.removeMonitor)
         monitors.removeAll()
+    }
+}
+
+/// Tiny outline of each bag for the picker.
+struct BagGlyph: Shape {
+    let family: BagStyle.Family
+
+    func path(in r: CGRect) -> Path {
+        let w = r.width, h = r.height
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: r.minX + x * w, y: r.minY + y * h) }
+        var path = Path()
+        switch family {
+        case .birkin:
+            // Trapezoid body, flap line and two handles.
+            path.move(to: p(0.14, 0.88)); path.addLine(to: p(0.86, 0.88))
+            path.addLine(to: p(0.78, 0.42)); path.addLine(to: p(0.22, 0.42)); path.closeSubpath()
+            path.addPath(handle(p(0.36, 0.43), p(0.64, 0.43), top: p(0.5, 0.14), width: 0.05 * w))
+        case .flap:
+            path.addRoundedRect(in: CGRect(x: r.minX + 0.1 * w, y: r.minY + 0.46 * h, width: 0.8 * w, height: 0.4 * h),
+                                cornerSize: CGSize(width: 0.06 * w, height: 0.06 * w))
+            // Chain strap.
+            path.addPath(handle(p(0.17, 0.47), p(0.83, 0.47), top: p(0.5, 0.06), width: 0.035 * w))
+        case .ladyDior:
+            path.addRoundedRect(in: CGRect(x: r.minX + 0.16 * w, y: r.minY + 0.36 * h, width: 0.68 * w, height: 0.52 * h),
+                                cornerSize: CGSize(width: 0.08 * w, height: 0.08 * w))
+            path.addPath(handle(p(0.3, 0.37), p(0.7, 0.37), top: p(0.5, 0.12), width: 0.05 * w))
+        case .tabby:
+            path.addRoundedRect(in: CGRect(x: r.minX + 0.1 * w, y: r.minY + 0.5 * h, width: 0.8 * w, height: 0.36 * h),
+                                cornerSize: CGSize(width: 0.16 * w, height: 0.16 * w))
+            path.addPath(handle(p(0.16, 0.54), p(0.84, 0.54), top: p(0.5, 0.1), width: 0.05 * w))
+        case .bonnie:
+            // Soft rounded top, one handle.
+            path.move(to: p(0.12, 0.86))
+            path.addLine(to: p(0.88, 0.86))
+            path.addCurve(to: p(0.12, 0.86), control1: p(0.95, 0.28), control2: p(0.05, 0.28))
+            path.closeSubpath()
+            path.addPath(handle(p(0.34, 0.47), p(0.66, 0.47), top: p(0.5, 0.18), width: 0.055 * w))
+        }
+        return path
+    }
+
+    /// A handle arc as a filled band.
+    private func handle(_ a: CGPoint, _ b: CGPoint, top: CGPoint, width: CGFloat) -> Path {
+        var arc = Path()
+        arc.move(to: a)
+        let c = CGPoint(x: top.x, y: 2 * top.y - (a.y + b.y) / 2)
+        arc.addQuadCurve(to: b, control: c)
+        return arc.strokedPath(StrokeStyle(lineWidth: width, lineCap: .round))
     }
 }

@@ -33,6 +33,29 @@ enum Snapshot {
         let out = URL(fileURLWithPath: dir)
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 
+        // BIRKIN_STYLE=<style> renders just that bag: front, three-quarter,
+        // side, back and opening, in one colour and leather.
+        if let styleID = ProcessInfo.processInfo.environment["BIRKIN_STYLE"] {
+            let style = BagStyle.with(id: styleID)
+            let env = ProcessInfo.processInfo.environment
+            let leather = Leather.with(id: env["BIRKIN_LEATHER"] ?? "noir")
+            let texture = LeatherTexture(rawValue: env["BIRKIN_TEXTURE"] ?? "") ?? .togo
+            let views: [(String, Float, Float)] = [("front", 0, 0), ("three-quarter", 0.55, 0), ("side", 1.5708, 0),
+                                                   ("back", 3.1416, 0), ("open", 0.35, 1), ("half-open", 0.35, 0.5)]
+            for (name, yaw, open) in views {
+                let rig = BagRig(style: style)
+                rig.apply(leather: leather, texture: texture, hardware: .gold)
+                rig.pivot.simdOrientation = simd_quatf(angle: yaw, axis: [0, 1, 0])
+                rig.pose(open: open, dropAngle: BagRig.dropTarget(open: open), lockAngle: 0, clocheAngle: 0, roll: 0)
+                let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
+                renderer.scene = rig.scene
+                renderer.pointOfView = rig.camera
+                let image = renderer.snapshot(atTime: 0, with: CGSize(width: 800, height: 760), antialiasingMode: .multisampling4X)
+                write(image, to: out.appendingPathComponent("\(style.rawValue)-\(name).png"), background: .white)
+            }
+            return true
+        }
+
         let dustFrames: [Float] = [0, 0.35]
         let looks: [(String, LeatherTexture, Hardware, Double, Float)] = [("craie", .togo, .gold, 0, 0), ("etoupe", .togo, .gold, 0, 0), ("rose-sakura", .alligator, .palladium, 0, 0), ("rose-shocking", .croc, .gold, 0, 0)]
         _ = dustFrames

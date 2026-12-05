@@ -79,7 +79,7 @@ struct CountPill: View {
 @MainActor
 final class BagController: NSObject {
     private let model: BagModel
-    private let rig = BagRig()
+    private var rig: BagRig
     private let panel: BagPanel
     private let sceneView: BagSceneView
     private let pill = PillState()
@@ -123,6 +123,7 @@ final class BagController: NSObject {
 
     init(model: BagModel) {
         self.model = model
+        rig = BagRig(style: model.style)
         let size = Self.baseSize
         panel = BagPanel(
             contentRect: NSRect(origin: .zero, size: size),
@@ -192,7 +193,19 @@ final class BagController: NSObject {
 
         model.$scale
             .removeDuplicates()
-            .sink { [weak self] scale in self?.resize(to: scale) }
+            .sink { [weak self] scale in
+                guard let self else { return }
+                self.resize(to: scale * self.model.style.screenScale)
+            }
+            .store(in: &cancellables)
+
+        model.$style
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] style in
+                // Next run loop turn, so the model has settled.
+                DispatchQueue.main.async { self?.switchBag(to: style) }
+            }
             .store(in: &cancellables)
 
         model.$alwaysOnTop
@@ -443,6 +456,25 @@ final class BagController: NSObject {
         wake()
     }
 
+    /// Swaps in a different bag: a fresh rig, painted like the last one,
+    /// arriving with a little hop.
+    private func switchBag(to style: BagStyle) {
+        guard style != rig.style else { return }
+        for f in falling { f.node.removeFromParentNode() }
+        falling.removeAll()
+        let next = BagRig(style: style)
+        next.apply(leather: model.leather, tint: model.tint, texture: model.texture,
+                   hardware: model.hardware, stitching: model.stitching)
+        rig = next
+        sceneView.scene = next.scene
+        sceneView.pointOfView = next.camera
+        resize(to: model.scale * style.screenScale)
+        physics.jiggle(0.6)
+        physics.hop.v += 1.2
+        lastAppliedAt = CACurrentMediaTime()
+        wake()
+    }
+
     private var applyPending = false
     private var appliedOnce = false
     private var lastAppliedKey = ""
@@ -613,7 +645,7 @@ final class BagController: NSObject {
             let node = rig.makeIcon(model.icon(for: item))
             let start = SIMD3<Float>(
                 (Float(rng.unit()) - 0.5) * 0.08,
-                1.2 + Float(min(i, 3)) * 0.17,
+                rig.dropStartY + Float(min(i, 3)) * 0.17,
                 0.0
             )
             node.simdPosition = start
@@ -629,7 +661,7 @@ final class BagController: NSObject {
     private func stepFalling(_ dt: Double) {
         guard !falling.isEmpty || closeFlapAt != nil else { return }
         let duration = 0.58
-        let bottom: Float = 0.3
+        let bottom = rig.mouthY
         var remaining: [Falling] = []
         for var f in falling {
             f.elapsed += dt
@@ -730,7 +762,7 @@ final class BagController: NSObject {
 
         let squash = Float(physics.squash.x) * 0.06
         let grow = 1 + Float(physics.hover.x) * 0.03
-        rig.bag.simdScale = SIMD3(grow * (1 + squash * 0.5) * BagRig.widthScale, grow * (1 - squash), grow * (1 + squash * 0.5))
+        rig.bag.simdScale = SIMD3(grow * (1 + squash * 0.5), grow * (1 - squash), grow * (1 + squash * 0.5)) * rig.baseScale
 
         rig.setDust(Float(physics.dust.x), cordAngle: Float(physics.cloche.angle), roll: roll)
         rig.pose(open: Float(min(1, max(0, physics.flap.x))),
