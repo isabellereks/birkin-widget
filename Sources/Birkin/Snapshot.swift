@@ -25,6 +25,28 @@ enum Snapshot {
             exit(0)
         }
 
+        if ProcessInfo.processInfo.environment["BIRKIN_BENCH_SWITCH"] != nil {
+            let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
+            let only = ProcessInfo.processInfo.environment["BIRKIN_BENCH_SWITCH"].flatMap(BagStyle.init(rawValue:))
+            for style in only.map({ Array(repeating: $0, count: 30) }) ?? BagStyle.allCases + BagStyle.allCases {
+                var t0 = CACurrentMediaTime()
+                let rig = BagRig(style: style)
+                let build = CACurrentMediaTime() - t0
+                t0 = CACurrentMediaTime()
+                rig.apply(leather: Leather.all[0], texture: .togo, hardware: .gold)
+                rig.setCharm(.bunny)
+                let apply = CACurrentMediaTime() - t0
+                t0 = CACurrentMediaTime()
+                renderer.scene = rig.scene
+                renderer.pointOfView = rig.camera
+                _ = renderer.snapshot(atTime: 0, with: CGSize(width: 700, height: 700), antialiasingMode: .multisampling4X)
+                let first = CACurrentMediaTime() - t0
+                t0 = CACurrentMediaTime()
+                _ = renderer.snapshot(atTime: 0, with: CGSize(width: 700, height: 700), antialiasingMode: .multisampling4X)
+                print(style.rawValue, String(format: "build %.0f  apply %.0f  first %.0f  next %.0f ms", build * 1000, apply * 1000, first * 1000, (CACurrentMediaTime() - t0) * 1000))
+            }
+            exit(0)
+        }
         if let path = ProcessInfo.processInfo.environment["BIRKIN_ICON"] {
             renderIcon(to: URL(fileURLWithPath: path))
             return true

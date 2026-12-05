@@ -254,8 +254,8 @@ enum TabbyShape {
     static let exponent: Float = 5
     /// Where the panel seam sits across the width (fraction of half width).
     static let seamAcross: Float = 0.972
-    static var seamDeep: Float { pow(1 - pow(seamAcross, exponent), 1 / exponent) }
-    static var baseSeamY: Float { bottomRound * (1 - cos(.pi / 4)) }
+    static let seamDeep: Float = pow(1 - pow(seamAcross, exponent), 1 / exponent)
+    static let baseSeamY: Float = bottomRound * (1 - cos(.pi / 4))
 
     // Flap.
     static let flapEndY: Float = 0.165
@@ -414,16 +414,16 @@ enum TabbyShape {
 
     /// Where the flap is sewn on: across the back panel just under the mouth.
     static let hingeY: Float = rimY - 0.045
-    static var backZ: Float { panelPoint(x: 0, y: hingeY, sz: -1, .closed).z + seamLift * 0.8 }
-    static var hinge: SIMD3<Float> { [0, hingeY, backZ] }
+    static let backZ: Float = panelPoint(x: 0, y: hingeY, sz: -1, .closed).z + seamLift * 0.8
+    static let hinge: SIMD3<Float> = [0, hingeY, backZ]
     /// How far the back panel moves back at the hinge as the mouth opens.
-    static var hingeSpread: Float { (depth(hingeY, .open) - depth(hingeY, .closed)) / 2 }
+    static let hingeSpread: Float = (depth(hingeY, .open) - depth(hingeY, .closed)) / 2
     /// Front face of the body under the flap, at its puffiest.
-    static var frontFace: Float {
+    static let frontFace: Float = {
         var m: Float = 0
         for y in stride(from: flapEndY, through: rimY - topRound, by: 0.01) { m = max(m, frontZ(x: 0, y: y, .closed)) }
         return m + clearance
-    }
+    }()
     static let lidY: Float = rimY + 0.006
     static let backBend: Float = 0.05
     static let frontBend: Float = 0.062
@@ -454,7 +454,11 @@ enum TabbyShape {
         }
     }
 
-    static func turtle(_ pose: FlapPose) -> Turtle {
+    /// Worked out once per pose: every flap vertex asks for it.
+    private static let turtles: [FlapPose: Turtle] = Dictionary(uniqueKeysWithValues: FlapPose.allCases.map { ($0, makeTurtle($0)) })
+    static func turtle(_ pose: FlapPose) -> Turtle { turtles[pose]! }
+
+    private static func makeTurtle(_ pose: FlapPose) -> Turtle {
         let up = lidY - hingeY - backBend
         let across = frontFace - backZ - backBend - frontBend
         let down = lidY - frontBend - flapEndY
@@ -470,8 +474,8 @@ enum TabbyShape {
         }
     }
 
-    static var flapLength: Float { turtle(.closed).length }
-    static var plaqueV: Float { flapLength - 0.058 }
+    static let flapLength: Float = turtle(.closed).length
+    static let plaqueV: Float = flapLength - 0.058
     static let cornerFront: Float = 0.09
     static let cornerBack: Float = 0.02
 
@@ -544,7 +548,7 @@ enum TabbyShape {
     }
 
     /// Where the flap turns down the front.
-    static var dropStart: Float { flapLength - (lidY - frontBend - flapEndY) }
+    static let dropStart: Float = flapLength - (lidY - frontBend - flapEndY)
 
     /// Point on the flap: layer 1 outer face, -1 lining, 0 the seam.
     static func flapPoint(_ pose: FlapPose, u: Float, v: Float, d: Float, layer: Float) -> SIMD3<Float> {

@@ -474,11 +474,15 @@ final class BagController: NSObject {
 
     /// Swaps in a different bag: a fresh rig, painted like the last one,
     /// arriving with a little hop.
+    private var rigs: [BagStyle: BagRig] = [:]
+
     private func switchBag(to style: BagStyle) {
         guard style != rig.style else { return }
         for f in falling { f.node.removeFromParentNode() }
         falling.removeAll()
-        let next = BagRig(style: style)
+        // Bags already built stay ready, so switching back is instant.
+        rigs[rig.style] = rig
+        let next = rigs[style] ?? BagRig(style: style)
         next.apply(leather: model.leather, tint: model.tint, texture: model.texture,
                    hardware: model.hardware, stitching: model.stitching)
         next.setCharm(model.charm)
