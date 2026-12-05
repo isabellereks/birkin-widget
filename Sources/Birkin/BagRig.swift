@@ -88,6 +88,8 @@ final class BagRig {
     private let fur = SCNMaterial()
     private var charmMount = CharmMount(position: [0.168, 0.79, 0.112], side: 0, lean: 0.4)
     private(set) var charm: Charm = .none
+    /// Where the keychain's split ring sits (for close-up snapshots).
+    var charmAnchor: SCNNode { charmPivot }
     private var lastFrontTilt: Float = 0
     private let clochePivot = SCNNode()
 

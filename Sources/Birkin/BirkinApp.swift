@@ -29,5 +29,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = StatusItemController(model: model)
         model.updater.start()
         Textures.prewarm()
+        CharmMeshes.prewarm(first: model.charm)
     }
 }

@@ -28,6 +28,20 @@ enum Snapshot {
             exit(0)
         }
 
+        // BIRKIN_BENCH_CHARMS=1 times each keychain's first (cold) and later builds.
+        if ProcessInfo.processInfo.environment["BIRKIN_BENCH_CHARMS"] != nil {
+            let metal = SCNMaterial(), fur = SCNMaterial()
+            for charm in Charm.allCases where charm != .none {
+                var t0 = CACurrentMediaTime()
+                _ = CharmBuilder.make(charm, metal: metal, fur: fur)
+                let cold = CACurrentMediaTime() - t0
+                t0 = CACurrentMediaTime()
+                _ = CharmBuilder.make(charm, metal: metal, fur: fur)
+                print(charm.rawValue, String(format: "cold %.1f  warm %.2f ms", cold * 1000, (CACurrentMediaTime() - t0) * 1000))
+            }
+            exit(0)
+        }
+
         if ProcessInfo.processInfo.environment["BIRKIN_BENCH_SWITCH"] != nil {
             let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
             let only = ProcessInfo.processInfo.environment["BIRKIN_BENCH_SWITCH"].flatMap(BagStyle.init(rawValue:))
@@ -86,8 +100,11 @@ enum Snapshot {
                 }
                 return true
             }
-            let views: [(String, Float, Float)] = [("front", 0, 0), ("three-quarter", 0.55, 0), ("side", 1.5708, 0),
+            var views: [(String, Float, Float)] = [("front", 0, 0), ("three-quarter", 0.55, 0), ("side", 1.5708, 0),
                                                    ("back", 3.1416, 0), ("open", 0.35, 1), ("half-open", 0.35, 0.5)]
+            // BIRKIN_CHARM_CLOSEUP=1 narrows the camera onto the keychain.
+            let closeup = env["BIRKIN_CHARM_CLOSEUP"] != nil
+            if closeup { views = [("charm-front", 0, 0), ("charm-three-quarter", 0.55, 0)] }
             for (name, yaw, open) in views {
                 let rig = BagRig(style: style)
                 rig.apply(leather: leather, texture: texture, hardware: .gold)
@@ -95,10 +112,16 @@ enum Snapshot {
                 rig.poseCharm(angle: 0, roll: 0, dust: 1)
                 rig.pivot.simdOrientation = simd_quatf(angle: yaw, axis: [0, 1, 0])
                 rig.pose(open: open, dropAngle: BagRig.dropTarget(open: open), lockAngle: 0, clocheAngle: 0, roll: 0)
+                if closeup {
+                    let target = rig.charmAnchor.simdConvertPosition([0, -0.17, 0], to: nil)
+                    rig.camera.look(at: SCNVector3(target))
+                    rig.camera.camera?.fieldOfView = 4.2
+                }
                 let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
                 renderer.scene = rig.scene
                 renderer.pointOfView = rig.camera
-                let image = renderer.snapshot(atTime: 0, with: CGSize(width: 800, height: 760), antialiasingMode: .multisampling4X)
+                let size = closeup ? CGSize(width: 900, height: 900) : CGSize(width: 800, height: 760)
+                let image = renderer.snapshot(atTime: 0, with: size, antialiasingMode: .multisampling4X)
                 write(image, to: out.appendingPathComponent("\(style.rawValue)-\(name).png"), background: .white)
             }
             return true
