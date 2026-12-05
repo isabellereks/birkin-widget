@@ -785,7 +785,8 @@ final class BagController: NSObject {
         let grow = 1 + Float(physics.hover.x) * 0.03
         rig.bag.simdScale = SIMD3(grow * (1 + squash * 0.5), grow * (1 - squash), grow * (1 + squash * 0.5)) * rig.baseScale
 
-        rig.setDust(Float(physics.dust.x), cordAngle: Float(physics.cloche.angle), roll: roll)
+        rig.setDust(Float(physics.dust.x), drape: Float(physics.drape.x), billow: Float(physics.billow.x),
+                    cordAngles: [Float(physics.cordA.angle), Float(physics.cordB.angle)], roll: roll)
         rig.poseCharm(angle: Float(physics.charm.angle), roll: roll, dust: Float(physics.dust.x))
         rig.pose(open: Float(min(1, max(0, physics.flap.x))),
                  dropAngle: Float(physics.drop.x),

@@ -285,47 +285,6 @@ enum Mesh {
         return RawMesh(pos: pos, nrm: nrm, uv: uv, elements: [idx])
     }
 
-    /// Soft cloth around a body (the dust bag): lofted sections with gathered
-    /// folds whose depth is given per section. Open at the top.
-    static func clothMesh(_ sections: [Section], gathers: [Float], folds: Float, segments: Int) -> RawMesh {
-        let cols = segments + 1
-        var pos: [SIMD3<Float>] = []
-        var uv: [SIMD2<Float>] = []
-        for (r, s) in sections.enumerated() {
-            let ring = ring(s, segments: segments)
-            let perimeter = ring.last?.1 ?? 1
-            for (p, u) in ring {
-                let theta = u / perimeter * 2 * .pi
-                // Uneven folds: two out-of-step waves so the gathers don't look machined.
-                let y = s.y
-                let wave = 0.5 * sin(folds * theta + y * 1.5)
-                    + 0.32 * sin(folds * 0.46 * theta + 1.1 + y * 2.2)
-                    + 0.18 * sin(folds * 2.3 * theta + 2.3)
-                let out = simd_normalize(SIMD2<Float>(p.x / (s.w * s.w), p.y / (s.d * s.d)))
-                let q = p + out * wave * gathers[r]
-                pos.append([q.x, s.y, q.y])
-                uv.append([u, s.y])
-            }
-        }
-        var idx: [UInt32] = []
-        for r in 0..<(sections.count - 1) {
-            for c in 0..<segments {
-                let a = UInt32(r * cols + c), b = a + 1
-                let c2 = a + UInt32(cols), d = c2 + 1
-                idx += [a, b, c2, b, d, c2]
-            }
-        }
-        orient(&idx, pos) { p in [p.x, 0, p.z] }
-        var nrm = smoothNormals(pos, idx)
-        // Bottom.
-        let center = UInt32(pos.count)
-        pos.append([0, sections[0].y, 0]); nrm.append([0, -1, 0]); uv.append([0, 0])
-        var bottom: [UInt32] = []
-        for c in 0..<segments { bottom += [center, UInt32(c), UInt32(c + 1)] }
-        orient(&bottom, pos) { _ in [0, -1, 0] }
-        return RawMesh(pos: pos, nrm: nrm, uv: uv, elements: [idx + bottom])
-    }
-
     /// Sweeps a circle along a path (used for the rolled handles).
     static func tube(_ path: [SIMD3<Float>], radius: Float, sides: Int, uvScale: Float = 1) -> SCNGeometry {
         tubeMesh(path, radius: radius, sides: sides, uvScale: uvScale).geometry()

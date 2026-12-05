@@ -103,12 +103,7 @@ final class BagRig {
     /// while it swings past the handles.
     private let flapTrim = SCNMaterial()
     private let flapInterior = SCNMaterial()
-    private let cotton = SCNMaterial()
-
-    // Dust bag.
-    private let dustBag = SCNNode()
-    private var dustCloth: BlendedMesh?
-    private var cords: [SCNNode] = []
+    private var dustBag: DustBag?
 
     // Rest positions that move as the bag opens.
     private let hingeRest = SIMD3<Float>(0, 0.744, -0.062)
@@ -1455,85 +1450,26 @@ final class BagRig {
 
     // MARK: - Dust bag
 
-    /// The cream cotton drawstring bag it arrives in. Gathered at the top with
-    /// the handles poking out, two cords with knotted ends hanging at the front.
+    /// The cotton drawstring bag it arrives in, fitted to this bag.
     private func buildDustBag() {
-        cotton.lightingModel = .physicallyBased
-        cotton.diffuse.contents = NSColor(srgbRed: 0.93, green: 0.9, blue: 0.84, alpha: 1)
-        cotton.roughness.contents = NSNumber(value: 0.95)
-        cotton.metalness.contents = NSNumber(value: 0)
-        cotton.normal.contents = Textures.cotton()
-        cotton.normal.intensity = 0.5
-        cotton.normal.wrapS = .repeat
-        cotton.normal.wrapT = .repeat
-        cotton.normal.contentsTransform = SCNMatrix4MakeScale(10, 10, 1)
-        cotton.isDoubleSided = true
-
-        // (y, width, depth, fold depth). Cinched at 0.8 around the handle bases,
-        // with a ruffle above the drawstring.
-        let wrapped: [(Float, Float, Float, Float)] = [
-            (-0.05, 1.02, 0.56, 0.008), (-0.012, 1.19, 0.68, 0.014), (0.2, 1.23, 0.7, 0.018),
-            (0.45, 1.22, 0.69, 0.022), (0.62, 1.2, 0.66, 0.026), (0.72, 1.16, 0.6, 0.03),
-            (0.775, 1.07, 0.52, 0.03), (0.805, 0.84, 0.44, 0.026), (0.828, 0.6, 0.38, 0.016),
-            (0.846, 0.54, 0.36, 0.01), (0.872, 0.6, 0.4, 0.016), (0.9, 0.67, 0.44, 0.02),
-            (0.922, 0.71, 0.46, 0.014),
-        ]
-        // Loosened: the drawstring lets go and the top opens wide.
-        let loose: [(Float, Float, Float, Float)] = wrapped.map { y, w, d, g in
-            let t = smoothstep(0.75, 0.92, y)
-            return (y, w + (0.98 - w) * t, d + (0.5 - d) * t, g * (1 - 0.25 * t))
-        }
-        func mesh(_ rows: [(Float, Float, Float, Float)]) -> RawMesh {
-            Mesh.clothMesh(rows.map { Mesh.Section(y: $0.0, w: $0.1, d: $0.2, n: 4) },
-                           gathers: rows.map(\.3), folds: 13, segments: 200)
-        }
-        let cloth = BlendedMesh(mesh(wrapped), mesh(loose), materials: [cotton])
-        dustCloth = cloth
-        dustBag.addChildNode(cloth.node)
-
-        // Drawstring cords with knotted ends.
-        for x: Float in [-0.035, 0.035] {
-            let pivot = SCNNode()
-            pivot.simdPosition = [x, 0.838, 0.19]
-            let cord = SCNCylinder(radius: 0.0075, height: 0.26)
-            cord.materials = [cotton]
-            let cordNode = SCNNode(geometry: cord)
-            cordNode.simdPosition = [0, -0.13, 0]
-            pivot.addChildNode(cordNode)
-            let knot = SCNSphere(radius: 0.017)
-            knot.materials = [cotton]
-            let knotNode = SCNNode(geometry: knot)
-            knotNode.simdPosition = [0, -0.265, 0]
-            pivot.addChildNode(knotNode)
-            dustBag.addChildNode(pivot)
-            cords.append(pivot)
-        }
-
-        dustBag.enumerateHierarchy { node, _ in node.categoryBitMask = Self.hitMask }
-        bag.addChildNode(dustBag)
+        let dust = DustBag(around: bag)
+        dustBag = dust
+        dust.node.enumerateHierarchy { node, _ in node.categoryBitMask = Self.hitMask }
+        bag.addChildNode(dust.node)
     }
 
     /// 0 wrapped … 1 out of the dust bag. The drawstring loosens, then the
-    /// cloth slips down off the bag and drops away.
-    func setDust(_ u: Float, cordAngle: Float = 0, roll: Float = 0) {
+    /// cotton slides down off the bag and drops away.
+    /// - drape, billow: the loose cotton's sideways lag and bounce.
+    /// - cordAngles: the drawstring ends' pendulums (world angles).
+    func setDust(_ u: Float, drape: Float = 0, billow: Float = 0, cordAngles: SIMD2<Float> = .zero, roll: Float = 0) {
         clochePivot.isHidden = u < 0.7
         lockPivot.isHidden = u < 0.7
-        // Loosen the drawstring, then the cotton slumps down around the bag's
-        // base as it comes out, spreading a little as it crumples, and settles.
-        let loosen = smoothstep(0, 0.3, u)
-        let slump = smoothstep(0.2, 0.8, u)
-        let settle = smoothstep(0.6, 1, u)
-        dustCloth?.set(loosen)
-        let spread = 1 + 0.14 * slump
-        dustBag.simdScale = [spread, max(0.12, 1 - 0.86 * slump), spread]
-        dustBag.simdPosition = [0, -0.12 * settle, 0]
-        dustBag.opacity = CGFloat(1 - smoothstep(0.7, 1, u))
-        dustBag.isHidden = u > 0.995
-        for (i, cord) in cords.enumerated() {
-            let spread: Float = i == 0 ? -1 : 1
-            cord.simdPosition = [spread * (0.035 + 0.25 * loosen), 0.838, 0.19 + 0.06 * loosen]
-            cord.simdEulerAngles = [-0.25 * (1 - loosen), 0, cordAngle * (i == 0 ? 1 : 0.8) - roll + spread * 0.1]
-        }
+        guard let dustBag else { return }
+        dustBag.node.isHidden = u > 0.995
+        guard u <= 0.995 else { return }
+        dustBag.node.opacity = CGFloat(1 - smoothstep(0.58, 0.9, u))
+        dustBag.pose(u, drape: drape, billow: billow, cordAngles: cordAngles - roll)
     }
 
     private func box(_ w: CGFloat, _ h: CGFloat, _ l: CGFloat, chamfer: CGFloat, material: SCNMaterial) -> SCNNode {

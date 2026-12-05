@@ -18,6 +18,9 @@ enum Snapshot {
             func time(_ label: String, _ body: () -> Void) {
                 let t0 = CACurrentMediaTime(); body(); print(label, String(format: "%.2f ms", (CACurrentMediaTime() - t0) * 1000))
             }
+            time("dust bag build") { _ = DustBag(around: rig.bag) }
+            time("dust pose x120 (unwrapping)") { for i in 0..<120 { rig.setDust(Float(i) / 120, drape: 0.1) } }
+            time("rig init") { _ = BagRig() }
             time("pose x120 (opening)") { for i in 0..<120 { rig.pose(open: Float(i) / 119, dropAngle: 0, lockAngle: 0, clocheAngle: 0, roll: 0) } }
             time("pose x120 (idle)") { for _ in 0..<120 { rig.pose(open: 1, dropAngle: 0, lockAngle: 0, clocheAngle: 0, roll: 0) } }
             time("render x60 1400px idle") { for _ in 0..<60 { _ = renderer.snapshot(atTime: 0, with: CGSize(width: 1400, height: 1400), antialiasingMode: .multisampling4X) } }
@@ -62,6 +65,27 @@ enum Snapshot {
             let env = ProcessInfo.processInfo.environment
             let leather = Leather.with(id: env["BIRKIN_LEATHER"] ?? "noir")
             let texture = LeatherTexture(rawValue: env["BIRKIN_TEXTURE"] ?? "") ?? .togo
+            // BIRKIN_DUST=0,0.5,1 renders the dust bag at those stages instead
+            // (BIRKIN_ROLL tilts it as if swinging, BIRKIN_DRAPE swings the cotton).
+            if let dust = env["BIRKIN_DUST"] {
+                let roll = Float(env["BIRKIN_ROLL"] ?? "") ?? 0
+                let drape = Float(env["BIRKIN_DRAPE"] ?? "") ?? 0
+                for u in dust.split(separator: ",").compactMap({ Float($0) }) {
+                    let rig = BagRig(style: style)
+                    rig.apply(leather: leather, texture: texture, hardware: .gold)
+                    rig.pivot.simdOrientation = simd_quatf(angle: roll, axis: [0, 0, 1])
+                        * simd_quatf(angle: Float(BagPhysics.restYaw), axis: [0, 1, 0])
+                    rig.pose(open: 0, dropAngle: BagRig.dropTilt, lockAngle: 0, clocheAngle: 0, roll: roll)
+                    rig.setDust(u, drape: drape, cordAngles: [drape, drape * 1.3], roll: roll)
+                    rig.poseCharm(angle: 0, roll: roll, dust: u)
+                    let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
+                    renderer.scene = rig.scene
+                    renderer.pointOfView = rig.camera
+                    let image = renderer.snapshot(atTime: 0, with: CGSize(width: 800, height: 760), antialiasingMode: .multisampling4X)
+                    write(image, to: out.appendingPathComponent("\(style.rawValue)-dust-\(Int(u * 100)).png"), background: .white)
+                }
+                return true
+            }
             let views: [(String, Float, Float)] = [("front", 0, 0), ("three-quarter", 0.55, 0), ("side", 1.5708, 0),
                                                    ("back", 3.1416, 0), ("open", 0.35, 1), ("half-open", 0.35, 0.5)]
             for (name, yaw, open) in views {

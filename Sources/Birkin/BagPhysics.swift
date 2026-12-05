@@ -84,6 +84,12 @@ struct BagPhysics {
     /// Dust bag: 0 wrapped, 1 off.
     var dust = Spring(x: 1)
     var dustTarget = 1.0
+    /// The dust bag's loose cotton: sideways lag behind the bag, and bounce.
+    var drape = Spring()
+    var billow = Spring()
+    /// Its two drawstring ends, each dangling on its own.
+    var cordA = Pendulum()
+    var cordB = Pendulum()
     /// How far the padlock and clochette swing out from the front of the bag.
     var lockLift = Spring()
     var clocheLift = Spring()
@@ -122,6 +128,7 @@ struct BagPhysics {
             && drop.isResting(at: dropTarget) && dust.isResting(at: dustTarget)
             && fullness.isResting(at: fullnessTarget) && flex.isResting(at: 0)
             && lockLift.isResting(at: 0) && clocheLift.isResting(at: 0)
+            && drape.isResting(at: 0) && billow.isResting(at: 0) && cordA.isResting && cordB.isResting
             && frontHandle.isResting(at: frontHandleTarget) && backHandle.isResting(at: backHandleTarget)
     }
 
@@ -252,7 +259,30 @@ struct BagPhysics {
             flap.step(to: flapTarget, k: 22, c: 9.4, dt: h)
             // Leather swings from the crease: underdamped, so it sways and settles.
             drop.step(to: dropTarget, k: 70, c: 5.5, dt: h)
-            dust.step(to: dustTarget, k: 14, c: 7.5, dt: h)
+            // Unwrapping eases in, glides, and settles without overshoot.
+            dust.step(to: dustTarget, k: 26, c: 10.2, dt: h)
+            dust.v = max(-0.95, min(0.95, dust.v))
+            // Loose cotton lags the bag's lurches and hangs with gravity as it
+            // tips; it bounces when jerked up or down.
+            drape.v += (-accel.dx * 0.006 - swingAccel * 0.8) * h
+            drape.step(to: -swing.angle * 0.6, k: 55, c: 4.5, dt: h)
+            drape.x = max(-0.8, min(0.8, drape.x))
+            billow.v += -accel.dy * 0.004 * h
+            billow.step(to: 0, k: 110, c: 6, dt: h)
+            billow.x = max(-0.6, min(0.6, billow.x))
+            // Cord ends: light, on ~6 cm of cord, slightly different lengths.
+            cordA.step(length: 70 * scale, gravity: Self.gravity, pivotAccel: pivotAccel(radius: 50),
+                       damping: 1.9, drag: 0.5, dt: h)
+            cordB.step(length: 80 * scale, gravity: Self.gravity, pivotAccel: pivotAccel(radius: 50),
+                       damping: 2.2, drag: 0.5, dt: h)
+            for i in 0..<2 {
+                var p = i == 0 ? cordA : cordB
+                if abs(p.angle) > 0.8 {
+                    let over = p.angle - copysign(0.8, p.angle)
+                    p.velocity -= (over * 160 + p.velocity * 8) * h
+                }
+                if i == 0 { cordA = p } else { cordB = p }
+            }
             fullness.step(to: fullnessTarget, k: 30, c: 8, dt: h)
             // Handles are leather: they flop with a little bounce, and get
             // pushed around when the bag lurches or tips.
@@ -284,6 +314,10 @@ struct BagPhysics {
         charm.velocity += 2.8 * strength
         lockLift.v += 1.2 * strength
         clocheLift.v += 1.8 * strength
+        billow.v += 1.6 * strength
+        drape.v -= 0.8 * strength
+        cordA.velocity += 2.4 * strength
+        cordB.velocity -= 1.8 * strength
     }
 
     mutating func tap() {
