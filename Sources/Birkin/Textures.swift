@@ -270,6 +270,26 @@ enum Textures {
         return image
     }
 
+    /// Scanned fabric maps (Poly Haven, CC0): `cotton` for the dust bag,
+    /// `fleece` for plush. Nil when the resource bundle is missing.
+    struct Fabric { let normal: CGImage; let roughness: CGImage; let occlusion: CGImage; let detail: CGImage }
+
+    private static var fabricCache: [String: Fabric] = [:]
+
+    static func fabric(_ name: String) -> Fabric? {
+        lock.lock(); defer { lock.unlock() }
+        if let cached = fabricCache[name] { return cached }
+        func load(_ part: String) -> CGImage? {
+            guard let url = resourceBundle?.url(forResource: "\(name)-\(part)", withExtension: "jpg", subdirectory: "Fabric"),
+                  let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+            return CGImageSourceCreateImageAtIndex(source, 0, nil)
+        }
+        guard let n = load("normal"), let r = load("rough"), let a = load("ao"), let d = load("detail") else { return nil }
+        let fabric = Fabric(normal: n, roughness: r, occlusion: a, detail: d)
+        fabricCache[name] = fabric
+        return fabric
+    }
+
     private static var cottonCache: CGImage?
 
     /// Plain-weave cotton for the dust bag.

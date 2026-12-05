@@ -91,12 +91,23 @@ final class DustBag {
         fabric.metalness.contents = NSNumber(value: 0)
         fabric.clearCoat.contents = NSNumber(value: 0.12)
         fabric.clearCoatRoughness.contents = NSNumber(value: 0.55)
-        fabric.normal.contents = Textures.cotton()
-        fabric.normal.intensity = 0.35
-        fabric.normal.contentsTransform = SCNMatrix4MakeScale(9, 9, 1)
-        fabric.multiply.contents = Textures.mottle()
-        fabric.multiply.contentsTransform = SCNMatrix4MakeScale(1.2, 1.2, 1)
-        for p in [fabric.normal, fabric.multiply] {
+        if let scan = Textures.fabric("cotton") {
+            // Scanned cotton (a 26.4 cm sample; 1 unit = 30 cm), at true scale.
+            let tile = SCNMatrix4MakeScale(30 / 26.4, 30 / 26.4, 1)
+            fabric.normal.contents = scan.normal
+            fabric.normal.intensity = 0.8
+            fabric.roughness.contents = scan.roughness
+            fabric.ambientOcclusion.contents = scan.occlusion
+            fabric.multiply.contents = scan.detail
+            for p in [fabric.normal, fabric.roughness, fabric.ambientOcclusion, fabric.multiply] { p.contentsTransform = tile }
+        } else {
+            fabric.normal.contents = Textures.cotton()
+            fabric.normal.intensity = 0.35
+            fabric.normal.contentsTransform = SCNMatrix4MakeScale(9, 9, 1)
+            fabric.multiply.contents = Textures.mottle()
+            fabric.multiply.contentsTransform = SCNMatrix4MakeScale(1.2, 1.2, 1)
+        }
+        for p in [fabric.normal, fabric.roughness, fabric.ambientOcclusion, fabric.multiply] {
             p.wrapS = .repeat
             p.wrapT = .repeat
             p.mipFilter = .linear
@@ -108,7 +119,7 @@ final class DustBag {
         cordMaterial.diffuse.contents = NSColor(srgbRed: 0.8, green: 0.75, blue: 0.67, alpha: 1)
         cordMaterial.roughness.contents = NSNumber(value: 0.9)
         cordMaterial.metalness.contents = NSNumber(value: 0)
-        cordMaterial.normal.contents = Textures.cotton()
+        cordMaterial.normal.contents = Textures.fabric("cotton")?.normal ?? Textures.cotton()
         cordMaterial.normal.intensity = 0.6
         cordMaterial.normal.contentsTransform = SCNMatrix4Rotate(SCNMatrix4MakeScale(3, 3, 1), 0.6, 0, 0, 1)
         cordMaterial.normal.wrapS = .repeat

@@ -15,3 +15,14 @@ by the app, so they carry no colour.
 | `chevre` | Chèvre, flap lining | [Leather 037](https://ambientcg.com/view?id=Leather037), ambientCG | not recorded; shown at 12 cm | CC0 1.0 |
 
 Croc, alligator and ostrich grain is still procedural (`Textures.swift`).
+
+## Fabric
+
+Maps in `Sources/Birkin/Resources/Fabric/`, from Poly Haven scans (CC0 1.0). Normal,
+roughness and occlusion are used as scanned; `detail` is the albedo's high-passed
+luminance, so the app sets the colour.
+
+| Map | Used for | Source | Real size | Licence |
+| --- | --- | --- | --- | --- |
+| `cotton` | Dust bag, drawstring | [Cotton Jersey](https://polyhaven.com/a/cotton_jersey), Poly Haven | 26.4 × 26.4 cm | CC0 1.0 |
+| `fleece` | Bunny, bear, pompom | [Polar Fleece](https://polyhaven.com/a/polar_fleece), Poly Haven | 27.3 × 27.1 cm | CC0 1.0 |

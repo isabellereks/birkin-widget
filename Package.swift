@@ -9,7 +9,7 @@ let package = Package(
             name: "Birkin",
             path: "Sources/Birkin",
             // Scanned leather grain (CC0, see LEATHER-CREDITS.md).
-            resources: [.copy("Resources/Leather")]
+            resources: [.copy("Resources/Leather"), .copy("Resources/Fabric")]
         )
     ]
 )

@@ -171,7 +171,7 @@ final class BagRig {
         fur.lightingModel = .physicallyBased
         fur.roughness.contents = NSNumber(value: 1)
         fur.metalness.contents = NSNumber(value: 0)
-        fur.normal.contents = Textures.cotton()
+        fur.normal.contents = Textures.fabric("fleece")?.normal ?? Textures.cotton()
         fur.normal.intensity = 1
         fur.normal.wrapS = .repeat
         fur.normal.wrapT = .repeat

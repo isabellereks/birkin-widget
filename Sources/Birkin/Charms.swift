@@ -140,11 +140,25 @@ enum CharmBuilder {
         m.diffuse.contents = NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
         m.roughness.contents = NSNumber(value: 1)
         m.metalness.contents = NSNumber(value: 0)
-        m.normal.contents = Textures.cotton()
-        m.normal.intensity = 0.8
-        m.normal.wrapS = .repeat
-        m.normal.wrapT = .repeat
-        m.normal.contentsTransform = SCNMatrix4MakeScale(6, 6, 1)
+        if let scan = Textures.fabric("fleece") {
+            // Scanned polar fleece: a 27 cm sample over spheres ~8 cm round.
+            m.normal.contents = scan.normal
+            m.roughness.contents = scan.roughness
+            m.ambientOcclusion.contents = scan.occlusion
+            m.multiply.contents = scan.detail
+            for p in [m.normal, m.roughness, m.ambientOcclusion, m.multiply] {
+                p.contentsTransform = SCNMatrix4MakeScale(0.6, 0.6, 1)
+                p.wrapS = .repeat
+                p.wrapT = .repeat
+                p.mipFilter = .linear
+            }
+        } else {
+            m.normal.contents = Textures.cotton()
+            m.normal.intensity = 0.8
+            m.normal.wrapS = .repeat
+            m.normal.wrapT = .repeat
+            m.normal.contentsTransform = SCNMatrix4MakeScale(6, 6, 1)
+        }
         return m
     }
 
