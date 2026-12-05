@@ -321,7 +321,7 @@ final class BagRig {
         light.castsShadow = true
         light.shadowMapSize = CGSize(width: 1024, height: 1024)
         light.shadowRadius = 10
-        light.shadowSampleCount = 8
+        light.shadowSampleCount = 4
         light.shadowColor = NSColor(white: 0, alpha: 0.22)
         light.shadowBias = 2
         light.orthographicScale = 1.4
@@ -377,14 +377,14 @@ final class BagRig {
     /// Closed: the gussets fold in, narrowing the top to ~8 cm.
     /// Width at height y: the sides flare out towards the base on a gentle
     /// curve, about 8% wider at the bottom than under the flap.
-    private static func width(_ y: Float) -> Float {
+    nonisolated private static func width(_ y: Float) -> Float {
         let t = min(1, max(0, y / 0.733))
         return 0.92 + 0.08 * pow(1 - t, 1.6)
     }
 
     /// Depth at height y: falls in a straight line from base to top, so the
     /// sides read as a clean triangle.
-    private static func depth(_ y: Float) -> Float {
+    nonisolated private static func depth(_ y: Float) -> Float {
         0.533 - (0.533 - 0.15) * min(1, max(0, y / 0.733))
     }
 
@@ -392,11 +392,42 @@ final class BagRig {
         0.135 * min(1, max(0, (y - 0.12) / (0.733 - 0.12)))
     }
 
+    /// Soft, handled leather: the gussets belly out low and fold in diagonal
+    /// creases toward the top; the panels have a few shallow dents. Baked into
+    /// the shell so it costs nothing per frame.
+    nonisolated static func relief(_ p: SIMD3<Float>) -> SIMD3<Float> {
+        let y = p.y
+        guard y > 0.03 && y < 0.725 else { return p }
+        let edge = smoothstep(0.03, 0.09, y) * (1 - smoothstep(0.66, 0.725, y))
+        let hw = max(0.05, width(y) / 2), hd = max(0.05, depth(y) / 2)
+        let sideness = smoothstep(0.82, 0.97, abs(p.x) / hw)
+        var q = p
+        if sideness > 0 {
+            let zf = min(1, abs(p.z) / hd)
+            let middle = 1 - zf * zf
+            // Belly: the lower gusset sags outward like the real thing.
+            let belly = 0.016 * sin(min(1, y / 0.62) * .pi) * (1 - smoothstep(0.35, 0.62, y) * 0.6) * middle
+            // Diagonal creases fanning from the fold toward the corners.
+            let s = y * 1.0 + abs(p.z) * 1.7
+            let creases = pow(max(0, cos(s * 30 + 0.7)), 4) * 0.011 * smoothstep(0.12, 0.4, y)
+                + pow(max(0, cos(s * 19 + 2.1)), 6) * 0.007
+            q.x += (p.x > 0 ? 1 : -1) * sideness * edge * (belly - creases * middle)
+        }
+        let panel = 1 - sideness
+        if panel > 0 {
+            // Shallow dents and a couple of soft horizontal creases.
+            let dents = sin(p.x * 11 + y * 4 + 1.3) * sin(y * 9 + p.x * 3) * 0.006
+            let crease = pow(max(0, cos(y * 22 + p.x * 5 + 0.4)), 8) * 0.005
+            q.z += (p.z > 0 ? 1 : -1) * panel * edge * (dents - crease) * (1 - smoothstep(0.85, 0.98, abs(p.x) / hw))
+        }
+        return q
+    }
+
     private static let closedSections: [Mesh.Section] = [
         .init(y: 0.000, w: width(0.02) - 0.022, d: depth(0.0) - 0.026, n: 10),
         .init(y: 0.007, w: width(0.02) - 0.004, d: depth(0.007) - 0.005, n: 13),
         .init(y: 0.020, w: width(0.02), d: depth(0.02), n: 14),
-    ] + stride(from: Float(0.1), through: 0.733, by: 0.07).map { y in
+    ] + stride(from: Float(0.06), through: 0.733, by: 0.03).map { y in
         let yy = min(y, 0.733)
         return Mesh.Section(y: yy, w: width(yy), d: depth(yy), n: 14, pinch: pinch(yy), bulge: 0.007)
     } + [Mesh.Section(y: 0.733, w: width(0.733), d: depth(0.733), n: 14, pinch: pinch(0.733), bulge: 0.007)]
@@ -418,9 +449,9 @@ final class BagRig {
 
     private func buildBody() {
         let body = BlendedMesh(
-            Mesh.bagBodyMesh(Self.closedSections, segments: 96, inset: 0.022, liningFrom: 0.42),
-            Mesh.bagBodyMesh(Self.openSections, segments: 96, inset: 0.022, liningFrom: 0.42),
-            full: Mesh.bagBodyMesh(Self.fullSections, segments: 96, inset: 0.022, liningFrom: 0.42),
+            Mesh.bagBodyMesh(Self.closedSections, segments: 128, inset: 0.022, liningFrom: 0.42, relief: Self.relief),
+            Mesh.bagBodyMesh(Self.openSections, segments: 128, inset: 0.022, liningFrom: 0.42, relief: Self.relief),
+            full: Mesh.bagBodyMesh(Self.fullSections, segments: 128, inset: 0.022, liningFrom: 0.42, relief: Self.relief),
             materials: [leather, interior])
         bag.addChildNode(body.node)
         blended.append(body)
@@ -821,17 +852,16 @@ final class BagRig {
         touret.addChildNode(plate)
         twistBar.simdPosition = [0, 0, 0.026]
         touret.addChildNode(twistBar)
-        let dome = SCNSphere(radius: 0.0155)
-        dome.segmentCount = 32
-        dome.materials = [metal]
-        let domeNode = SCNNode(geometry: dome)
-        domeNode.simdScale = [1, 1, 0.55]
-        domeNode.simdPosition = [0, 0, 0.004]
-        twistBar.addChildNode(domeNode)
-        // Fine groove across the button, so you can see it turn.
-        let groove = box(0.022, 0.0025, 0.002, chamfer: 0.0008, material: slot)
-        groove.simdPosition = [0, 0, 0.0125]
-        twistBar.addChildNode(groove)
+        let base = SCNCylinder(radius: 0.012, height: 0.006)
+        base.radialSegmentCount = 32
+        base.materials = [metal]
+        let baseNode = SCNNode(geometry: base)
+        baseNode.simdEulerAngles = [.pi / 2, 0, 0]
+        twistBar.addChildNode(baseNode)
+        // The toggle: a raised bar you turn sideways to open. Upright when locked.
+        let toggle = box(0.036, 0.011, 0.011, chamfer: 0.0045, material: metal)
+        toggle.simdPosition = [0, 0, 0.007]
+        twistBar.addChildNode(toggle)
 
         // Cadenas: a small padlock with a tall shackle, hanging on a leather
         // loop from the front handle beside the clochette.

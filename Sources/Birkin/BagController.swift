@@ -376,12 +376,13 @@ final class BagController: NSObject {
         if flash { pillHoldUntil = CACurrentMediaTime() + 1.6 }
         let holding = CACurrentMediaTime() < pillHoldUntil
         if model.inDustBag {
-            pill.text = "Open me"
+            if pill.text != "Open me" { pill.text = "Open me" }
         } else if let tip, holding {
-            pill.text = tip
+            if pill.text != tip { pill.text = tip }
         } else {
             if !holding { tip = nil }
-            pill.text = dropHovering ? "Toss it in" : model.countLabel
+            let text = dropHovering ? "Toss it in" : model.countLabel
+            if pill.text != text { pill.text = text }
         }
         let show = model.inDustBag || pointerOverBag || dropHovering || physics.dragging || holding
         if pill.visible != show { pill.visible = show }
@@ -647,7 +648,7 @@ final class BagController: NSObject {
             link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
         } else if model.idleFloat {
             // Gentle floating only needs a low frame rate.
-            link.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 24, preferred: 24)
             saveOrigin()
         } else {
             link.isPaused = true

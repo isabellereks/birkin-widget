@@ -128,7 +128,8 @@ enum Mesh {
     /// Element 0 is the outside leather, element 1 the inside.
     /// Built from the same parameters every time, so closed and open shapes
     /// share topology and can be blended with a morpher.
-    static func bagBodyMesh(_ sections: [Section], segments: Int, inset: Float, liningFrom: Float) -> RawMesh {
+    static func bagBodyMesh(_ sections: [Section], segments: Int, inset: Float, liningFrom: Float,
+                            relief: ((SIMD3<Float>) -> SIMD3<Float>)? = nil) -> RawMesh {
         let cols = segments + 1
         var pos: [SIMD3<Float>] = []
         var uv: [SIMD2<Float>] = []
@@ -157,6 +158,7 @@ enum Mesh {
 
         // Outer shell.
         let outerStart = addRings(sections)
+        if let relief { for i in outerStart..<pos.count { pos[i] = relief(pos[i]) } }
         var outer = grid(start: outerStart, rows: sections.count)
         orient(&outer, pos) { p in [p.x, 0, p.z] }
 
