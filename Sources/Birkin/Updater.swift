@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import CryptoKit
 
 /// Pulls new versions from GitHub releases: checks on launch and once a day,
 /// and when asked, downloads the new build, swaps it in place and relaunches.
@@ -17,7 +18,13 @@ final class Updater: ObservableObject {
     @Published private(set) var state: State = .idle
 
     private static let repo = "isabellereks/birkin-widget"
+    /// Releases are signed offline with the matching private key
+    /// (scripts/sign.swift); anything else is refused.
+    nonisolated private static let publicKey = try! Curve25519.Signing.PublicKey(
+        rawRepresentation: Data(base64Encoded: "2FQtiLo77K0sPxoQUq2Vnx6yAuGEgoKSzIMveycnGgQ=")!)
     private var downloadURL: URL?
+    private var signatureURL: URL?
+    private var latestVersion = ""
     private var timer: Timer?
 
     var currentVersion: String {
@@ -46,47 +53,68 @@ final class Updater: ObservableObject {
                 }
                 let latest = release.tagName.trimmingCharacters(in: CharacterSet(charactersIn: "v"))
                 guard let asset = release.assets.first(where: { $0.name.hasSuffix(".zip") }),
+                      let signature = release.assets.first(where: { $0.name == asset.name + ".sig" }),
                       Self.isNewer(latest, than: self.currentVersion) else {
                     self.state = .upToDate
                     return
                 }
                 self.downloadURL = asset.url
+                self.signatureURL = signature.url
+                self.latestVersion = latest
                 self.state = .available(version: latest)
             }
         }.resume()
     }
 
     func install() {
-        guard let url = downloadURL else { return }
+        guard let url = downloadURL, let sigURL = signatureURL else { return }
         state = .installing
-        URLSession.shared.downloadTask(with: url) { file, _, error in
-            guard let file else {
-                DispatchQueue.main.async { self.state = .failed(error?.localizedDescription ?? "Download failed") }
-                return
-            }
+        let expected = latestVersion
+        Task.detached {
             do {
-                let fm = FileManager.default
-                let work = fm.temporaryDirectory.appendingPathComponent("birkin-update-\(UUID().uuidString)")
-                try fm.createDirectory(at: work, withIntermediateDirectories: true)
-                let zip = work.appendingPathComponent("Birkin.zip")
-                try fm.moveItem(at: file, to: zip)
-                try Self.run("/usr/bin/ditto", ["-x", "-k", zip.path, work.path])
-                let newApp = work.appendingPathComponent("Birkin.app")
-                guard fm.fileExists(atPath: newApp.path) else { throw UpdateError.badArchive }
-                try? Self.run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", newApp.path])
-                DispatchQueue.main.async { self.swapAndRelaunch(with: newApp) }
+                let (sigData, _) = try await URLSession.shared.data(from: sigURL)
+                let (file, _) = try await URLSession.shared.download(from: url)
+                let newApp = try Self.verifyAndUnpack(zipAt: file, signature: sigData, version: expected)
+                await MainActor.run { self.swapAndRelaunch(with: newApp) }
             } catch {
-                DispatchQueue.main.async { self.state = .failed(error.localizedDescription) }
+                await MainActor.run { self.state = .failed(error.localizedDescription) }
             }
-        }.resume()
+        }
+    }
+
+    /// Checks the download was signed by us before anything in it is opened,
+    /// then unpacks it and checks it really is the expected Birkin.
+    nonisolated private static func verifyAndUnpack(zipAt file: URL, signature: Data, version: String) throws -> URL {
+        let fm = FileManager.default
+        let work = fm.temporaryDirectory.appendingPathComponent("birkin-update-\(UUID().uuidString)")
+        try fm.createDirectory(at: work, withIntermediateDirectories: true)
+        let zip = work.appendingPathComponent("Birkin.zip")
+        try fm.moveItem(at: file, to: zip)
+        guard let sig = Data(base64Encoded: String(decoding: signature, as: UTF8.self)
+                                .trimmingCharacters(in: .whitespacesAndNewlines)),
+              publicKey.isValidSignature(sig, for: try Data(contentsOf: zip)) else {
+            throw UpdateError.badSignature
+        }
+        try run("/usr/bin/ditto", ["-x", "-k", zip.path, work.path])
+        let newApp = work.appendingPathComponent("Birkin.app")
+        let values = try? newApp.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
+        guard values?.isDirectory == true, values?.isSymbolicLink == false,
+              let bundle = Bundle(url: newApp),
+              bundle.bundleIdentifier == Bundle.main.bundleIdentifier,
+              bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == version else {
+            throw UpdateError.badArchive
+        }
+        // Only a verified build gets past Gatekeeper's quarantine.
+        try? run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", newApp.path])
+        return newApp
     }
 
     /// Replaces the running app with the new one, then relaunches it.
     private func swapAndRelaunch(with newApp: URL) {
         let current = Bundle.main.bundleURL
         let fm = FileManager.default
+        let old = fm.temporaryDirectory.appendingPathComponent("Birkin-old-\(UUID().uuidString).app")
         do {
-            let old = fm.temporaryDirectory.appendingPathComponent("Birkin-old-\(UUID().uuidString).app")
             try fm.moveItem(at: current, to: old)
             do {
                 try fm.moveItem(at: newApp, to: current)
@@ -100,7 +128,8 @@ final class Updater: ObservableObject {
         }
         let relaunch = Process()
         relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
-        relaunch.arguments = ["-c", "sleep 1; /usr/bin/open \"$0\"", current.path]
+        // The old copy is deleted once the new one is up.
+        relaunch.arguments = ["-c", "sleep 1; /usr/bin/open \"$0\"; /bin/rm -rf \"$1\"", current.path, old.path]
         try? relaunch.run()
         NSApp.terminate(nil)
     }
@@ -120,8 +149,13 @@ final class Updater: ObservableObject {
     }
 
     private enum UpdateError: LocalizedError {
-        case badArchive
-        var errorDescription: String? { "The download didn’t contain Birkin.app" }
+        case badArchive, badSignature
+        var errorDescription: String? {
+            switch self {
+            case .badArchive: "The download didn’t contain the expected Birkin.app"
+            case .badSignature: "The download isn’t signed by Birkin, so it wasn’t installed"
+            }
+        }
     }
 
     nonisolated static func isNewer(_ a: String, than b: String) -> Bool {

@@ -35,12 +35,13 @@ final class BagStore {
     func add(_ urls: [URL], copy: Bool) -> (added: [BagItem], errors: [Error]) {
         var added: [BagItem] = []
         var errors: [Error] = []
-        let bagPath = folder.standardizedFileURL.path
+        let bagPath = folder.resolvingSymlinksInPath().path
 
         for url in urls {
             let source = url.standardizedFileURL
-            // Ignore things already in the bag (or the bag itself).
-            if source.path == bagPath || source.path.hasPrefix(bagPath + "/") { continue }
+            // Ignore things already in the bag, the bag itself, or a folder holding it.
+            let real = source.resolvingSymlinksInPath().path
+            if real == bagPath || real.hasPrefix(bagPath + "/") || bagPath.hasPrefix(real + "/") { continue }
             let dest = uniqueURL(in: folder, name: source.lastPathComponent)
             do {
                 if copy {
@@ -95,7 +96,12 @@ final class BagStore {
     private func load() {
         guard let data = try? Data(contentsOf: manifestURL),
               let decoded = try? JSONDecoder().decode([BagItem].self, from: data) else { return }
-        items = decoded
+        // Only plain names inside the bag folder and absolute original paths.
+        items = decoded.filter { item in
+            !item.storedName.isEmpty && !item.storedName.contains("/")
+                && item.storedName != "." && item.storedName != ".."
+                && item.originalPath.hasPrefix("/")
+        }
     }
 
     private func save() {
