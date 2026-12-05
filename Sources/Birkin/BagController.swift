@@ -341,7 +341,10 @@ final class BagController: NSObject {
         }
         let point = sceneView.convert(panel.convertPoint(fromScreen: mouse), from: nil)
         let over = isOverBag(point)
-        setIgnoresMouse(!over)
+        // While something is being dragged from elsewhere (button held), the
+        // whole area around the bag becomes a drop zone, not just the bag itself.
+        let draggingIn = NSEvent.pressedMouseButtons & 1 != 0
+        setIgnoresMouse(!(over || draggingIn))
         setPointerOver(over)
     }
 
@@ -500,7 +503,7 @@ final class BagController: NSObject {
 
     func dropUpdated(_ info: NSDraggingInfo) -> NSDragOperation {
         let point = sceneView.convert(info.draggingLocation, from: nil)
-        guard !model.inDustBag, isOverBag(point), !fileURLs(info).isEmpty else {
+        guard !model.inDustBag, sceneView.bounds.contains(point), !fileURLs(info).isEmpty else {
             setDropHovering(false)
             return []
         }
