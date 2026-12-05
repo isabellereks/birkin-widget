@@ -43,7 +43,7 @@ enum BagStyle: String, CaseIterable, Identifiable {
     }
 
     /// Families shown in the picker (a family appears once its model is finished).
-    static let families: [Family] = [.birkin, .ladyDior, .bonnie]
+    static let families: [Family] = [.birkin, .flap, .ladyDior, .bonnie]
 
     static let birkinSizes: [BagStyle] = [.birkin25, .birkin30, .birkin35, .birkin40]
 
