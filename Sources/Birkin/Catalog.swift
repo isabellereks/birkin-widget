@@ -82,7 +82,7 @@ enum LeatherTexture: String, CaseIterable, Identifiable {
 
     var roughness: CGFloat {
         switch self {
-        case .togo: 0.58
+        case .togo: 0.66
         case .epsom: 0.5
         case .clemence: 0.66
         case .swift: 0.42
@@ -105,7 +105,7 @@ enum LeatherTexture: String, CaseIterable, Identifiable {
 
     var normalIntensity: CGFloat {
         switch self {
-        case .togo: 0.32
+        case .togo: 0.26
         case .epsom: 0.3
         case .clemence: 0.34
         case .swift: 0.12

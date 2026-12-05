@@ -44,8 +44,8 @@ struct StudioView: View {
         .frame(width: 272)
         .background {
             if floating {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(.regularMaterial)
+                Glass(material: .popover)
+                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 22, style: .continuous)
                             .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)

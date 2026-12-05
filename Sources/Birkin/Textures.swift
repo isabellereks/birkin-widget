@@ -348,8 +348,8 @@ enum Textures {
     static func environment() -> CGImage {
         let w = 256, h = 128
         var px = [UInt8](repeating: 255, count: w * h * 4)
-        let top = SIMD3<Double>(1.0, 0.98, 0.95)
-        let horizon = SIMD3<Double>(0.82, 0.81, 0.84)
+        let top = SIMD3<Double>(0.97, 0.97, 1.0)
+        let horizon = SIMD3<Double>(0.8, 0.8, 0.84)
         let ground = SIMD3<Double>(0.30, 0.28, 0.29)
         func dir(_ az: Double, _ el: Double) -> SIMD3<Double> {
             SIMD3(cos(el) * sin(az), sin(el), cos(el) * cos(az))

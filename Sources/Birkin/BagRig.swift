@@ -99,6 +99,7 @@ final class BagRig {
         buildDustBag()
         bag.enumerateHierarchy { node, _ in node.categoryBitMask = Self.hitMask }
         bag.addChildNode(icons)
+        bag.addChildNode(makeContactShadow())
         pose(open: 0, dropAngle: Self.dropTilt, lockAngle: 0, clocheAngle: 0, roll: 0)
         setDust(1)
     }
@@ -263,7 +264,7 @@ final class BagRig {
     private func setUpScene() {
         scene.background.contents = NSColor.clear
         scene.lightingEnvironment.contents = Textures.environment()
-        scene.lightingEnvironment.intensity = 0.9
+        scene.lightingEnvironment.intensity = 1.05
 
         let cam = SCNCamera()
         cam.fieldOfView = 20
@@ -284,8 +285,8 @@ final class BagRig {
         let key = SCNNode()
         let light = SCNLight()
         light.type = .directional
-        light.intensity = 850
-        light.color = NSColor(srgbRed: 1, green: 0.97, blue: 0.93, alpha: 1)
+        light.intensity = 700
+        light.color = NSColor(srgbRed: 0.98, green: 0.98, blue: 1.0, alpha: 1)
         light.castsShadow = true
         light.shadowMapSize = CGSize(width: 1024, height: 1024)
         light.shadowRadius = 10
@@ -785,6 +786,43 @@ final class BagRig {
             tooth.simdPosition = [0.006 + w / 2, dy, 0.03]
             clochePivot.addChildNode(tooth)
         }
+    }
+
+    // MARK: - Contact shadow
+
+    /// A faint, soft shadow just under the base, so the bag feels like an
+    /// object floating above the desktop rather than a cut-out.
+    private func makeContactShadow() -> SCNNode {
+        let size = 128
+        var px = [UInt8](repeating: 0, count: size * size * 4)
+        for y in 0..<size {
+            for x in 0..<size {
+                let dx = (Double(x) + 0.5) / Double(size) * 2 - 1
+                let dy = (Double(y) + 0.5) / Double(size) * 2 - 1
+                let r = min(1, (dx * dx + dy * dy).squareRoot())
+                let a = pow(1 - r, 2.2) * 0.55
+                px[(y * size + x) * 4 + 3] = UInt8(a * 255)
+            }
+        }
+        let provider = CGDataProvider(data: Data(px) as CFData)!
+        let image = CGImage(width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: size * 4,
+                            space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                            provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)!
+        let plane = SCNPlane(width: 1.35, height: 0.8)
+        let material = SCNMaterial()
+        material.diffuse.contents = image
+        material.lightingModel = .constant
+        material.writesToDepthBuffer = false
+        material.isDoubleSided = true
+        plane.materials = [material]
+        let node = SCNNode(geometry: plane)
+        node.simdEulerAngles = [-.pi / 2, 0, 0]
+        node.simdPosition = [0, -0.035, 0]
+        node.renderingOrder = -10
+        node.castsShadow = false
+        node.categoryBitMask = 1
+        return node
     }
 
     // MARK: - Dust bag
