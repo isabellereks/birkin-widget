@@ -84,8 +84,8 @@ final class BagRig {
     // Rest positions that move as the bag opens.
     private let hingeRest = SIMD3<Float>(0, 0.744, -0.09)
     private let touretRest = SIMD3<Float>(0, 0.618, 0.149)
-    private let clocheRest = SIMD3<Float>(-0.16, 0.86, 0.13)
-    private let lockRest = SIMD3<Float>(-0.105, 0.88, 0.132)
+    private let clocheRest = SIMD3<Float>(-0.165, 0.775, 0.114)
+    private let lockRest = SIMD3<Float>(-0.15, 0.79, 0.114)
     /// Both rest against the sloped front panel (open or closed), so they lean out.
     private let clocheRestTilt: Float = -0.3
 
@@ -698,30 +698,37 @@ final class BagRig {
         // Cadenas: a small padlock with a tall shackle, hanging on a leather
         // loop from the front handle beside the clochette.
         frontArc.addChildNode(lockPivot)
-        lockPivot.addChildNode(handleLoop())
-        let loop = box(0.012, 0.316, 0.005, chamfer: 0.0025, material: trim)
-        loop.simdPosition = [0, -0.158, 0.03]
+        addHandleLoop(at: lockRest)
+        let loop = box(0.012, 0.246, 0.005, chamfer: 0.0025, material: trim)
+        loop.simdPosition = [0, -0.123, 0.03]
         lockPivot.addChildNode(loop)
         var shacklePath: [SIMD3<Float>] = []
         for i in 0...24 {
             let t = Float(i) / 24
             let ang = Float.pi * t
-            shacklePath.append([0.021 * cos(ang), -0.348 + 0.021 * sin(ang), 0.03])
+            shacklePath.append([0.021 * cos(ang), -0.278 + 0.021 * sin(ang), 0.03])
         }
-        shacklePath.insert([0.021, -0.38, 0.03], at: 0)
-        shacklePath.append([-0.021, -0.38, 0.03])
+        shacklePath.insert([0.021, -0.31, 0.03], at: 0)
+        shacklePath.append([-0.021, -0.31, 0.03])
         let shackle = Mesh.tube(shacklePath, radius: 0.0055, sides: 12)
         shackle.materials = [metal]
         lockPivot.addChildNode(SCNNode(geometry: shackle))
         let lockBody = box(0.062, 0.076, 0.026, chamfer: 0.011, material: metal)
-        lockBody.simdPosition = [0, -0.417, 0.03]
+        lockBody.simdPosition = [0, -0.347, 0.03]
         lockPivot.addChildNode(lockBody)
         let keyhole = box(0.005, 0.012, 0.002, chamfer: 0.001, material: slot)
-        keyhole.simdPosition = [0, -0.425, 0.0435]
+        keyhole.simdPosition = [0, -0.355, 0.0435]
         lockPivot.addChildNode(keyhole)
     }
 
-    /// A leather loop wrapped round the handle, that a strap hangs from.
+    /// A leather loop wrapped round the front handle where it leaves the flap.
+    /// It stays put on the handle; only what hangs from it swings.
+    private func addHandleLoop(at point: SIMD3<Float>) {
+        let node = handleLoop()
+        node.simdPosition = point - Self.frontArcOrigin
+        frontArc.addChildNode(node)
+    }
+
     private func handleLoop() -> SCNNode {
         let ring = SCNTorus(ringRadius: 0.034, pipeRadius: 0.006)
         ring.ringSegmentCount = 28
@@ -744,9 +751,9 @@ final class BagRig {
     /// Leather bell holding the padlock key, on a strap looped round the front handle.
     private func buildClochette() {
         frontArc.addChildNode(clochePivot)
-        clochePivot.addChildNode(handleLoop())
-        let strap = box(0.018, 0.29, 0.006, chamfer: 0.003, material: trim)
-        strap.simdPosition = [0, -0.145, 0.03]
+        addHandleLoop(at: clocheRest)
+        let strap = box(0.018, 0.22, 0.006, chamfer: 0.003, material: trim)
+        strap.simdPosition = [0, -0.11, 0.03]
         clochePivot.addChildNode(strap)
 
         let bell = Mesh.loft([
@@ -762,7 +769,7 @@ final class BagRig {
         ], segments: 32, uvScale: 1)
         bell.materials = [leather, leather]
         let bellNode = SCNNode(geometry: bell)
-        bellNode.simdPosition = [0, -0.375, 0.03]
+        bellNode.simdPosition = [0, -0.305, 0.03]
         clochePivot.addChildNode(bellNode)
         let stitch = Mesh.stitches(
             along: [[-0.033, -0.07, 0.0155], [-0.031, 0.03, 0.0145], [0, 0.07, 0.013], [0.031, 0.03, 0.0145], [0.033, -0.07, 0.0155]]
@@ -775,14 +782,14 @@ final class BagRig {
         let blade = SCNCylinder(radius: 0.0045, height: 0.085)
         blade.materials = [metal]
         let bladeNode = SCNNode(geometry: blade)
-        bladeNode.simdPosition = [0, -0.5, 0.03]
+        bladeNode.simdPosition = [0, -0.43, 0.03]
         clochePivot.addChildNode(bladeNode)
         let collar = SCNCylinder(radius: 0.008, height: 0.008)
         collar.materials = [metal]
         let collarNode = SCNNode(geometry: collar)
-        collarNode.simdPosition = [0, -0.462, 0.03]
+        collarNode.simdPosition = [0, -0.392, 0.03]
         clochePivot.addChildNode(collarNode)
-        for (dy, w) in [(Float(-0.526), Float(0.016)), (-0.536, 0.011)] {
+        for (dy, w) in [(Float(-0.456), Float(0.016)), (-0.466, 0.011)] {
             let tooth = box(CGFloat(w), 0.007, 0.004, chamfer: 0.0015, material: metal)
             tooth.simdPosition = [0.006 + w / 2, dy, 0.03]
             clochePivot.addChildNode(tooth)
