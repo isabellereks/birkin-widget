@@ -849,7 +849,8 @@ final class BagRig {
     /// The sangle carries on round the side: a band lying on the side panel
     /// that runs back and disappears into the gusset's fold.
     private func buildSideBands() {
-        let y: Float = 0.634  // just under the flap's edge
+        // Exactly the height of the front strap where it wraps the corner.
+        let y: Float = 0.744 - 0.125 * cos(0.27) - 0.015
         let w = Self.width(y) / 2, d = Self.depth(y) / 2, pinch = Self.pinch(y)
         func surface(_ z: Float, flat: Bool = false) -> Float {
             let zf = min(0.999, abs(z) / d)
@@ -863,15 +864,15 @@ final class BagRig {
             var outer: [SIMD3<Float>] = [], inner: [SIMD3<Float>] = []
             let n = 48
             for i in 0...n {
-                let z = (d + 0.004) * (1 - 2 * Float(i) / Float(n))
+                let z = (d - 0.004) * (1 - 2 * Float(i) / Float(n))
                 let x = surface(min(abs(z), d - 0.001), flat: true)
                 outer.append([side * (x + 0.0105), y, z])
                 inner.append([side * (x + 0.005), y, z])
             }
-            let strap = Self.ribbon(outer: outer, inner: inner, height: 0.046, outward: [side, 0, 0])
+            let strap = Self.ribbon(outer: outer, inner: inner, height: 0.056, outward: [side, 0, 0])
             strap.materials = [trim]
             bag.addChildNode(SCNNode(geometry: strap))
-            for dy: Float in [-0.016, 0.016] {
+            for dy: Float in [-0.021, 0.021] {
                 let path = outer.map { $0 + SIMD3<Float>(side * 0.0008, dy, 0) }
                 let stitch = Mesh.stitches(along: path, normals: Array(repeating: [side, 0, 0], count: path.count),
                                            spacing: 0.011, length: 0.0075)
