@@ -126,8 +126,17 @@ final class BagRig {
 
     // MARK: - Appearance
 
+    private var appliedFinish: (LeatherTexture, Hardware)?
+
     func apply(leather base: Leather, tint: Tint = .none, texture: LeatherTexture, hardware: Hardware, stitching: Stitching = .toneOnTone) {
         let color = TintedLeather(color: tint.apply(to: base.color))
+        // Only the colour changed (a swatch, or dragging the tint sliders):
+        // repaint, without rebuilding materials and their shaders.
+        if let (t, h) = appliedFinish, t == texture, h == hardware {
+            paint(color.color, stitching: stitching)
+            return
+        }
+        appliedFinish = (texture, hardware)
         let normal = Textures.normalMap(for: texture)
         for (material, tiling) in [(leather, texture.tiling), (trim, texture.tiling * 0.3)] {
             material.diffuse.contents = color.color
@@ -184,6 +193,17 @@ final class BagRig {
         flapInterior.roughness.contents = NSNumber(value: 0.8)
         flapInterior.clearCoat.contents = NSNumber(value: 0)
         syncShapeMaterials()
+    }
+
+    private func paint(_ c: NSColor, stitching: Stitching) {
+        for m in [leather, trim, handleLeather, flapTrim] { m.diffuse.contents = c }
+        let inside = (c.blended(withFraction: 0.5, of: NSColor(srgbRed: 0.42, green: 0.38, blue: 0.4, alpha: 1)) ?? c)
+            .blended(withFraction: 0.3, of: .black)
+        interior.diffuse.contents = inside
+        edge.diffuse.contents = c.blended(withFraction: 0.18, of: .black)
+        thread.diffuse.contents = stitching.color(on: c)
+        flapInterior.diffuse.contents = c.blended(withFraction: 0.14, of: .black) ?? c
+        for pair in shapeCopies { pair.copy.diffuse.contents = pair.original.diffuse.contents }
     }
 
     /// Extruded shapes (flap, tabs) stretch the whole texture over their
@@ -332,6 +352,7 @@ final class BagRig {
             d.contentsTransform = s.contentsTransform
             d.wrapS = s.wrapS
             d.wrapT = s.wrapT
+            d.mipFilter = .linear
         }
     }
 

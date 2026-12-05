@@ -71,10 +71,7 @@ struct StudioView: View {
         LazyVGrid(columns: grid(LeatherTexture.allCases.count), spacing: 0) {
             ForEach(LeatherTexture.allCases) { texture in
                 Enamel(selected: texture == model.texture) {
-                    Image(nsImage: TexturePreview.image(texture, color: model.bagColor))
-                        .resizable()
-                        .interpolation(.high)
-                        .clipShape(Circle())
+                    LeatherSwatch(texture: texture, color: model.bagColor)
                 }
                 .onTapGesture { select { model.texture = texture } }
                 .help("\(texture.name) — \(texture.subtitle)")
@@ -447,12 +444,13 @@ private struct UpdateRow: View {
 /// Small lit swatches of each leather, shaded from its normal map.
 @MainActor
 enum TexturePreview {
-    private static var cache: [String: NSImage] = [:]
+    /// Shaded once per leather, in grey: diffuse light (tinted on the GPU with
+    /// the bag's colour) and the specular highlight added on top. Changing
+    /// colour or dragging the tint sliders costs nothing.
+    private static var cache: [LeatherTexture: (shade: NSImage, spec: NSImage)] = [:]
 
-    static func image(_ texture: LeatherTexture, color: NSColor) -> NSImage {
-        let key = "\(texture.rawValue)-\(color.description)"
-        if let hit = cache[key] { return hit }
-
+    static func layers(_ texture: LeatherTexture) -> (shade: NSImage, spec: NSImage) {
+        if let hit = cache[texture] { return hit }
         let normal = Textures.normalMap(for: texture)
         let size = 96
         var src = [UInt8](repeating: 0, count: 256 * 256 * 4)
@@ -461,38 +459,56 @@ enum TexturePreview {
                                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) {
             ctx.draw(normal, in: CGRect(x: 0, y: 0, width: 256, height: 256))
         }
-        let rgb = color.usingColorSpace(.sRGB) ?? color
-        let base = SIMD3<Double>(Double(rgb.redComponent), Double(rgb.greenComponent), Double(rgb.blueComponent))
         let light = simd_normalize(SIMD3<Double>(-0.45, 0.55, 0.7))
         let half = simd_normalize(light + SIMD3(0, 0, 1))
         let gloss = 1 - Double(texture.roughness)
         let bump = Double(texture.normalIntensity)
-        var out = [UInt8](repeating: 255, count: size * size * 4)
+        var shade = [UInt8](repeating: 255, count: size * size * 4)
+        var spec = [UInt8](repeating: 255, count: size * size * 4)
         for y in 0..<size {
             for x in 0..<size {
                 let i = (y * 256 + x) * 4
                 var n = SIMD3<Double>(Double(src[i]) / 127.5 - 1, Double(src[i + 1]) / 127.5 - 1, Double(src[i + 2]) / 127.5 - 1)
                 n = simd_normalize(SIMD3(n.x * bump, n.y * bump, n.z))
-                // Soft falloff across the swatch so it reads as a curved piece of leather.
                 let fx = Double(x) / Double(size) - 0.35, fy = Double(y) / Double(size) - 0.3
                 let vignette = 1 - 0.35 * (fx * fx + fy * fy)
-                let diffuse = 0.45 + 0.6 * max(0, simd_dot(n, light))
-                let spec = pow(max(0, simd_dot(n, half)), 8 + gloss * 60) * (0.1 + gloss * 0.6)
-                let c = base * diffuse * vignette + SIMD3(repeating: spec)
+                let d = min(1, (0.45 + 0.6 * max(0, simd_dot(n, light))) * vignette)
+                let sp = min(1, pow(max(0, simd_dot(n, half)), 8 + gloss * 60) * (0.1 + gloss * 0.6))
                 let o = (y * size + x) * 4
-                out[o] = UInt8(max(0, min(255, c.x * 255)))
-                out[o + 1] = UInt8(max(0, min(255, c.y * 255)))
-                out[o + 2] = UInt8(max(0, min(255, c.z * 255)))
+                let dv = UInt8(d * 255), sv = UInt8(sp * 255)
+                shade[o] = dv; shade[o + 1] = dv; shade[o + 2] = dv
+                spec[o] = sv; spec[o + 1] = sv; spec[o + 2] = sv
             }
         }
-        let provider = CGDataProvider(data: Data(out) as CFData)!
-        let cg = CGImage(width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: size * 4,
-                         space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                         bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
-                         provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)!
-        let image = NSImage(cgImage: cg, size: NSSize(width: size, height: size))
-        cache[key] = image
-        return image
+        func image(_ px: [UInt8]) -> NSImage {
+            let provider = CGDataProvider(data: Data(px) as CFData)!
+            let cg = CGImage(width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: size * 4,
+                             space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                             bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                             provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)!
+            return NSImage(cgImage: cg, size: NSSize(width: size, height: size))
+        }
+        let result = (image(shade), image(spec))
+        cache[texture] = result
+        return result
+    }
+}
+
+/// A leather swatch: grey shading tinted with the colour, highlight on top.
+private struct LeatherSwatch: View {
+    let texture: LeatherTexture
+    let color: NSColor
+
+    var body: some View {
+        let layers = TexturePreview.layers(texture)
+        ZStack {
+            Image(nsImage: layers.shade).resizable().interpolation(.high)
+                .colorMultiply(Color(nsColor: color))
+            Image(nsImage: layers.spec).resizable().interpolation(.high)
+                .blendMode(.plusLighter)
+        }
+        .compositingGroup()
+        .clipShape(Circle())
     }
 }
 

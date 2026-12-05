@@ -1,3 +1,4 @@
+import Metal
 import AppKit
 import SceneKit
 import SwiftUI
@@ -8,6 +9,22 @@ import UniformTypeIdentifiers
 @MainActor
 enum Snapshot {
     static func runIfRequested(model: BagModel) -> Bool {
+        if ProcessInfo.processInfo.environment["BIRKIN_BENCH"] != nil {
+            let rig = BagRig()
+            rig.apply(leather: Leather.all[0], texture: .togo, hardware: .gold)
+            let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
+            renderer.scene = rig.scene
+            renderer.pointOfView = rig.camera
+            func time(_ label: String, _ body: () -> Void) {
+                let t0 = CACurrentMediaTime(); body(); print(label, String(format: "%.2f ms", (CACurrentMediaTime() - t0) * 1000))
+            }
+            time("pose x120 (opening)") { for i in 0..<120 { rig.pose(open: Float(i) / 119, dropAngle: 0, lockAngle: 0, clocheAngle: 0, roll: 0) } }
+            time("pose x120 (idle)") { for _ in 0..<120 { rig.pose(open: 1, dropAngle: 0, lockAngle: 0, clocheAngle: 0, roll: 0) } }
+            time("render x60 1400px idle") { for _ in 0..<60 { _ = renderer.snapshot(atTime: 0, with: CGSize(width: 1400, height: 1400), antialiasingMode: .multisampling4X) } }
+            time("render x60 1400px opening") { for i in 0..<60 { rig.pose(open: Float(i) / 59, dropAngle: 0, lockAngle: 0, clocheAngle: 0, roll: 0); _ = renderer.snapshot(atTime: 0, with: CGSize(width: 1400, height: 1400), antialiasingMode: .multisampling4X) } }
+            exit(0)
+        }
+
         if let path = ProcessInfo.processInfo.environment["BIRKIN_ICON"] {
             renderIcon(to: URL(fileURLWithPath: path))
             return true

@@ -17,6 +17,12 @@ enum Textures {
                 _ = occlusionMap(for: texture)
             }
             _ = normalMap(for: .chevre)
+            // Then the swatch shading, a texture at a time between frames.
+            DispatchQueue.main.async {
+                for (i, texture) in LeatherTexture.allCases.enumerated() {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.05) { _ = TexturePreview.layers(texture) }
+                }
+            }
         }
     }
 
