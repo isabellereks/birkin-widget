@@ -21,7 +21,7 @@ struct StudioView: View {
         VStack(spacing: 10) {
             colors.padding(14).background(LiquidGlass(cornerRadius: 26))
             textures.padding(.horizontal, 12).padding(.vertical, 10).background(LiquidGlass(cornerRadius: 30))
-            hardware.background(LiquidGlass(cornerRadius: 24))
+            hardware.background(LiquidGlass(cornerRadius: 26))
             if floating {
                 settingsMorph
             } else {
@@ -71,38 +71,34 @@ struct StudioView: View {
     @Namespace private var hardwareThumb
 
     private var hardware: some View {
-        HStack(spacing: 0) {
-            ForEach(Hardware.allCases) { metal in
-                let selected = metal == model.hardware
-                HStack(spacing: 7) {
-                    Circle()
-                        .fill(metal.gradient)
-                        .overlay(Circle().strokeBorder(.white.opacity(0.55), lineWidth: 0.5))
-                        .frame(width: 13, height: 13)
-                        .shadow(color: .black.opacity(0.18), radius: 1.5, y: 1)
-                    Text(metal.name)
-                        .font(.system(size: 12, weight: selected ? .medium : .regular))
-                        .foregroundStyle(selected ? .primary : .secondary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 9)
-                .background {
-                    if selected {
-                        Capsule()
-                            .fill(.white.opacity(0.5))
-                            .overlay(Capsule().strokeBorder(.white.opacity(0.8), lineWidth: 0.5))
-                            .shadow(color: .black.opacity(0.1), radius: 6, y: 2)
-                            .matchedGeometryEffect(id: "thumb", in: hardwareThumb)
+        VStack(spacing: 10) {
+            LazyVGrid(columns: grid(Hardware.allCases.count), spacing: 0) {
+                ForEach(Hardware.allCases) { metal in
+                    Enamel(selected: metal == model.hardware) {
+                        Circle().fill(metal.gradient)
                     }
+                    .onTapGesture { select { model.hardware = metal } }
+                    .help(metal.name)
                 }
-                .contentShape(Capsule())
-                .onTapGesture { select { model.hardware = metal } }
+            }
+            LazyVGrid(columns: grid(Stitching.allCases.count), spacing: 0) {
+                ForEach(Stitching.allCases) { thread in
+                    Enamel(selected: thread == model.stitching) {
+                        ZStack {
+                            Circle().fill(Color(nsColor: model.leather.color))
+                            Circle()
+                                .inset(by: 6)
+                                .stroke(Color(nsColor: thread.color(on: model.leather.color)),
+                                        style: StrokeStyle(lineWidth: 1.6, lineCap: .round, dash: [2.6, 2.4]))
+                        }
+                    }
+                    .onTapGesture { select { model.stitching = thread } }
+                    .help(thread.name)
+                }
             }
         }
-        .padding(4)
+        .padding(.horizontal, 12).padding(.vertical, 10)
     }
-
-    // MARK: Settings
 
     @Namespace private var morph
 
@@ -291,12 +287,14 @@ extension Hardware {
     var gradient: LinearGradient {
         switch self {
         case .gold:
-            LinearGradient(colors: [Color(red: 1, green: 0.92, blue: 0.68), Color(red: 0.86, green: 0.66, blue: 0.3),
+            return LinearGradient(colors: [Color(red: 1, green: 0.92, blue: 0.68), Color(red: 0.86, green: 0.66, blue: 0.3),
                                     Color(red: 0.98, green: 0.84, blue: 0.52)],
                            startPoint: .topLeading, endPoint: .bottomTrailing)
-        case .palladium:
-            LinearGradient(colors: [Color(white: 0.97), Color(white: 0.7), Color(white: 0.9)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
+        default:
+            let base = Color(nsColor: color)
+            let light = Color(nsColor: color.blended(withFraction: 0.45, of: .white) ?? color)
+            let dark = Color(nsColor: color.blended(withFraction: 0.3, of: .black) ?? color)
+            return LinearGradient(colors: [light, dark, base], startPoint: .topLeading, endPoint: .bottomTrailing)
         }
     }
 }

@@ -6,6 +6,7 @@ final class BagModel: ObservableObject {
     @Published var leather: Leather { didSet { defaults.set(leather.id, forKey: Keys.leather) } }
     @Published var texture: LeatherTexture { didSet { defaults.set(texture.rawValue, forKey: Keys.texture) } }
     @Published var hardware: Hardware { didSet { defaults.set(hardware.rawValue, forKey: Keys.hardware) } }
+    @Published var stitching: Stitching { didSet { defaults.set(stitching.rawValue, forKey: Keys.stitching) } }
     @Published var scale: Double { didSet { defaults.set(scale, forKey: Keys.scale) } }
     @Published var launchAtLogin: Bool = LoginItem.isEnabled {
         didSet { if launchAtLogin != LoginItem.isEnabled { launchAtLogin = LoginItem.set(launchAtLogin) } }
@@ -28,6 +29,7 @@ final class BagModel: ObservableObject {
         static let leather = "leather"
         static let texture = "texture"
         static let hardware = "hardware"
+        static let stitching = "stitching"
         static let scale = "scale"
         static let idleFloat = "idleFloat"
         static let onTop = "alwaysOnTop"
@@ -38,6 +40,7 @@ final class BagModel: ObservableObject {
         leather = Leather.with(id: defaults.string(forKey: Keys.leather))
         texture = LeatherTexture(rawValue: defaults.string(forKey: Keys.texture) ?? "") ?? .togo
         hardware = Hardware(rawValue: defaults.string(forKey: Keys.hardware) ?? "") ?? .gold
+        stitching = Stitching(rawValue: defaults.string(forKey: Keys.stitching) ?? "") ?? .toneOnTone
         scale = BagScale.clamp(defaults.object(forKey: Keys.scale) as? Double ?? BagScale.default)
         idleFloat = defaults.object(forKey: Keys.idleFloat) as? Bool ?? true
         alwaysOnTop = defaults.object(forKey: Keys.onTop) as? Bool ?? false

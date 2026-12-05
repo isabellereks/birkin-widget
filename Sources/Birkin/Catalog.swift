@@ -82,23 +82,22 @@ enum LeatherTexture: String, CaseIterable, Identifiable {
 
     var roughness: CGFloat {
         switch self {
-        case .togo: 0.66
-        case .epsom: 0.5
-        case .clemence: 0.66
-        case .swift: 0.42
-        case .chevre: 0.4
-        case .box: 0.22
-        case .croc: 0.16
-        case .ostrich: 0.55
+        case .togo: 0.84
+        case .epsom: 0.72
+        case .clemence: 0.88
+        case .swift: 0.62
+        case .chevre: 0.66
+        case .box: 0.36
+        case .croc: 0.3
+        case .ostrich: 0.74
         }
     }
 
     var clearCoat: CGFloat {
         switch self {
-        case .box: 0.9
-        case .croc: 1.0
-        case .swift: 0.25
-        case .chevre: 0.2
+        case .box: 0.5
+        case .croc: 0.55
+        case .swift: 0.08
         default: 0
         }
     }
@@ -127,16 +126,70 @@ enum LeatherTexture: String, CaseIterable, Identifiable {
     }
 }
 
+/// Hardware finishes Hermès offers.
 enum Hardware: String, CaseIterable, Identifiable {
-    case gold, palladium
+    case gold, brushedGold, roseGold, permabrass, palladium, brushedPalladium, ruthenium, black
 
     var id: String { rawValue }
-    var name: String { self == .gold ? "Gold" : "Palladium" }
+
+    var name: String {
+        switch self {
+        case .gold: "Gold"
+        case .brushedGold: "Brushed Gold"
+        case .roseGold: "Rose Gold"
+        case .permabrass: "Permabrass"
+        case .palladium: "Palladium"
+        case .brushedPalladium: "Brushed Palladium"
+        case .ruthenium: "Ruthenium"
+        case .black: "So Black"
+        }
+    }
 
     var color: NSColor {
         switch self {
         case .gold: NSColor(srgbRed: 1.0, green: 0.80, blue: 0.47, alpha: 1)
+        case .brushedGold: NSColor(srgbRed: 0.95, green: 0.78, blue: 0.5, alpha: 1)
+        case .roseGold: NSColor(srgbRed: 0.96, green: 0.72, blue: 0.62, alpha: 1)
+        case .permabrass: NSColor(srgbRed: 0.86, green: 0.72, blue: 0.48, alpha: 1)
         case .palladium: NSColor(srgbRed: 0.86, green: 0.86, blue: 0.88, alpha: 1)
+        case .brushedPalladium: NSColor(srgbRed: 0.8, green: 0.8, blue: 0.82, alpha: 1)
+        case .ruthenium: NSColor(srgbRed: 0.36, green: 0.36, blue: 0.38, alpha: 1)
+        case .black: NSColor(srgbRed: 0.12, green: 0.12, blue: 0.13, alpha: 1)
+        }
+    }
+
+    /// Polished finishes are mirror-like; brushed ones satin; So Black matte.
+    var roughness: CGFloat {
+        switch self {
+        case .gold, .palladium, .roseGold: 0.18
+        case .permabrass, .ruthenium: 0.28
+        case .brushedGold, .brushedPalladium: 0.46
+        case .black: 0.55
+        }
+    }
+}
+
+/// Thread colour for the saddle stitching.
+enum Stitching: String, CaseIterable, Identifiable {
+    case toneOnTone, craie, noir, gold
+
+    var id: String { rawValue }
+
+    var name: String {
+        switch self {
+        case .toneOnTone: "Tone on tone"
+        case .craie: "Craie contrast"
+        case .noir: "Noir contrast"
+        case .gold: "Gold thread"
+        }
+    }
+
+    func color(on leather: NSColor) -> NSColor {
+        switch self {
+        case .toneOnTone: leather.blended(withFraction: 0.38, of: .white) ?? leather
+        case .craie: NSColor(srgbRed: 0.95, green: 0.93, blue: 0.88, alpha: 1)
+        case .noir: NSColor(srgbRed: 0.13, green: 0.12, blue: 0.12, alpha: 1)
+        case .gold: NSColor(srgbRed: 0.83, green: 0.66, blue: 0.36, alpha: 1)
         }
     }
 }
