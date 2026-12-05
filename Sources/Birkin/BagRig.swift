@@ -364,7 +364,8 @@ final class BagRig {
         scene.lightingEnvironment.intensity = 1.05
 
         let cam = SCNCamera()
-        cam.fieldOfView = 20
+        // Wider view for the roomier window; the bag stays the same size on screen.
+        cam.fieldOfView = 25.11
         cam.zNear = 0.1
         cam.zFar = 30
         // Soft contact shadows in creases, under the flap and around hardware.

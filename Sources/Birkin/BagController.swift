@@ -116,8 +116,10 @@ final class BagController: NSObject {
     private var falling: [Falling] = []
     private var closeFlapAt: CFTimeInterval?
 
-    private static let baseSize = CGSize(width: 400, height: 380)
+    /// Roomy enough that the open flap, a wide swing or a tilt never get clipped.
+    private static let baseSize = CGSize(width: 500, height: 480)
     private static let originKey = "bagOrigin"
+    private static let centreKey = "bagCentre"
 
     init(model: BagModel) {
         self.model = model
@@ -260,8 +262,14 @@ final class BagController: NSObject {
         if oldFrame.width > 1, panel.isVisible {
             // Keep the bag's centre where it was.
             origin = CGPoint(x: oldFrame.midX - newSize.width / 2, y: oldFrame.midY - newSize.height / 2)
+        } else if let saved = UserDefaults.standard.string(forKey: Self.centreKey) {
+            let c = NSPointFromString(saved)
+            origin = CGPoint(x: c.x - newSize.width / 2, y: c.y - newSize.height / 2)
         } else if let saved = UserDefaults.standard.string(forKey: Self.originKey) {
-            origin = NSPointFromString(saved)
+            // Older versions saved the corner of a smaller window.
+            let o = NSPointFromString(saved)
+            let c = CGPoint(x: o.x + 200 * s, y: o.y + 190 * s)
+            origin = CGPoint(x: c.x - newSize.width / 2, y: c.y - newSize.height / 2)
         } else {
             let vf = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
             origin = CGPoint(x: vf.midX - newSize.width / 2, y: vf.midY - newSize.height / 2)
@@ -690,9 +698,10 @@ final class BagController: NSObject {
     }
 
     private func saveOrigin() {
-        let value = NSStringFromPoint(physics.origin)
-        if UserDefaults.standard.string(forKey: Self.originKey) != value {
-            UserDefaults.standard.set(value, forKey: Self.originKey)
+        let size = panel.frame.size
+        let value = NSStringFromPoint(CGPoint(x: physics.origin.x + size.width / 2, y: physics.origin.y + size.height / 2))
+        if UserDefaults.standard.string(forKey: Self.centreKey) != value {
+            UserDefaults.standard.set(value, forKey: Self.centreKey)
         }
     }
 }
