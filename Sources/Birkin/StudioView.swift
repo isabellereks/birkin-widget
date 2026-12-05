@@ -782,30 +782,57 @@ struct CharmGlyph: View {
                 slash.move(to: CGPoint(x: 0.25 * w, y: 0.75 * h))
                 slash.addLine(to: CGPoint(x: 0.75 * w, y: 0.25 * h))
                 ctx.stroke(slash, with: .color(.secondary), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
-            case .mochi:
-                let body = Path(ellipseIn: CGRect(x: 0.14 * w, y: 0.34 * h, width: 0.72 * w, height: 0.52 * h))
-                ctx.fill(body, with: .color(Color(white: 0.97)))
-                ctx.stroke(body, with: .color(ink), lineWidth: 0.5)
-                dot(0.52, 0.28, 2.2, Color(red: 0.45, green: 0.72, blue: 0.36))
-                eyes(0.58, 0.12)
-                dot(0.3, 0.66, 1.4, Color(red: 0.98, green: 0.62, blue: 0.66))
-                dot(0.7, 0.66, 1.4, Color(red: 0.98, green: 0.62, blue: 0.66))
-            case .frog:
-                let green = Color(red: 0.42, green: 0.68, blue: 0.38)
-                ctx.fill(Path(ellipseIn: CGRect(x: 0.12 * w, y: 0.38 * h, width: 0.76 * w, height: 0.48 * h)), with: .color(green))
-                dot(0.32, 0.36, 3.2, green)
-                dot(0.68, 0.36, 3.2, green)
-                dot(0.32, 0.36, 2.0, .white)
-                dot(0.68, 0.36, 2.0, .white)
-                eyes(0.37, 0.18)
-            case .cloud:
-                let puff = Color(red: 0.95, green: 0.96, blue: 1)
-                for (x, y, r) in [(0.3, 0.6, 0.17), (0.48, 0.48, 0.2), (0.68, 0.56, 0.17), (0.5, 0.66, 0.17)] {
-                    let rect = CGRect(x: (x - r) * w, y: (y - r) * h, width: 2 * r * w, height: 2 * r * h)
-                    ctx.fill(Path(ellipseIn: rect), with: .color(puff))
-                    ctx.stroke(Path(ellipseIn: rect), with: .color(ink.opacity(0.6)), lineWidth: 0.4)
+            case .cherry:
+                var stems = Path()
+                stems.move(to: CGPoint(x: 0.5 * w, y: 0.2 * h))
+                stems.addQuadCurve(to: CGPoint(x: 0.34 * w, y: 0.58 * h), control: CGPoint(x: 0.38 * w, y: 0.32 * h))
+                stems.move(to: CGPoint(x: 0.5 * w, y: 0.2 * h))
+                stems.addQuadCurve(to: CGPoint(x: 0.66 * w, y: 0.64 * h), control: CGPoint(x: 0.62 * w, y: 0.34 * h))
+                ctx.stroke(stems, with: .color(Color(red: 0.36, green: 0.42, blue: 0.18)), lineWidth: 0.9)
+                ctx.fill(Path(ellipseIn: CGRect(x: 0.5 * w, y: 0.16 * h, width: 0.2 * w, height: 0.09 * h)),
+                         with: .color(Color(red: 0.3, green: 0.58, blue: 0.24)))
+                let red = Color(red: 0.74, green: 0.04, blue: 0.09)
+                dot(0.34, 0.66, 0.15 * w, red)
+                dot(0.66, 0.72, 0.15 * w, red)
+                dot(0.3, 0.62, 0.035 * w, .white.opacity(0.7))
+                dot(0.62, 0.68, 0.035 * w, .white.opacity(0.7))
+            case .bunny, .bear:
+                let bunny = charm == .bunny
+                let fur = bunny ? Color(red: 0.97, green: 0.95, blue: 0.9) : Color(red: 0.74, green: 0.55, blue: 0.38)
+                if bunny {
+                    for sx in [-1.0, 1.0] {
+                        var ear = Path(ellipseIn: CGRect(x: -0.07 * w, y: 0, width: 0.14 * w, height: 0.34 * h))
+                        ear = ear.applying(CGAffineTransform(rotationAngle: sx * 1.0)
+                            .concatenating(CGAffineTransform(translationX: (0.5 + sx * 0.1) * w, y: 0.3 * h)))
+                        ctx.fill(ear, with: .color(fur))
+                        ctx.stroke(ear, with: .color(ink), lineWidth: 0.4)
+                    }
+                } else {
+                    dot(0.33, 0.27, 0.08 * w, fur)
+                    dot(0.67, 0.27, 0.08 * w, fur)
                 }
-                eyes(0.58, 0.1)
+                let body = Path(ellipseIn: CGRect(x: 0.3 * w, y: 0.5 * h, width: 0.4 * w, height: 0.38 * h))
+                ctx.fill(body, with: .color(fur))
+                ctx.stroke(body, with: .color(ink), lineWidth: 0.4)
+                let head = Path(ellipseIn: CGRect(x: 0.28 * w, y: 0.2 * h, width: 0.44 * w, height: 0.38 * h))
+                ctx.fill(head, with: .color(fur))
+                ctx.stroke(head, with: .color(ink), lineWidth: 0.4)
+                if !bunny { dot(0.5, 0.45, 0.08 * w, Color(red: 0.94, green: 0.86, blue: 0.74)) }
+                eyes(0.37, 0.08)
+                dot(0.5, 0.43, 1.0, bunny ? Color(red: 0.96, green: 0.6, blue: 0.64) : .black.opacity(0.85))
+            case .flowers:
+                for (x, y, r) in [(0.36, 0.38, 0.17), (0.66, 0.5, 0.17), (0.46, 0.72, 0.17)] {
+                    var petals = Path()
+                    for i in 0..<5 {
+                        let a = Double(i) / 5 * 2 * .pi - .pi / 2
+                        let c = CGPoint(x: (x + r * 0.5 * cos(a)) * w, y: (y + r * 0.5 * sin(a)) * h)
+                        petals.addEllipse(in: CGRect(x: c.x - r * 0.52 * w, y: c.y - r * 0.52 * h, width: r * 1.04 * w, height: r * 1.04 * h))
+                    }
+                    ctx.fill(petals, with: .color(.white))
+                    ctx.stroke(petals, with: .color(Color(red: 0.85, green: 0.68, blue: 0.3)), lineWidth: 0.6)
+                    ctx.fill(petals, with: .color(.white))
+                    dot(x, y, 0.05 * w, Color(red: 0.85, green: 0.68, blue: 0.3))
+                }
             case .pom:
                 for i in 0..<14 {
                     let a = Double(i) / 14 * 2 * .pi
