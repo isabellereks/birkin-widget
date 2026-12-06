@@ -8,7 +8,7 @@ VERSION="${VERSION:-$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionStri
 APP="build/Birkin.app"
 
 for arch in arm64 x86_64; do
-  swift build -c release --triple "$arch-apple-macosx14.0"
+  swift build -c release --triple "$arch-apple-macosx13.0"
 done
 
 rm -rf build && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"

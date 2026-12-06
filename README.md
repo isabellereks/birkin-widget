@@ -8,7 +8,7 @@ A 3D Birkin that floats on your Mac desktop. Toss files in it.
 curl -fsSL https://raw.githubusercontent.com/isabellereks/birkin-widget/main/install.sh | bash
 ```
 
-macOS 14 or later. It updates itself from then on.
+macOS 13 Ventura or later. It updates itself from then on.
 
 ## Use
 

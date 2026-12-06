@@ -87,7 +87,7 @@ final class BagController: NSObject {
     private lazy var studio = StudioPanelController(model: model)
 
     private var physics = BagPhysics()
-    private var link: CADisplayLink?
+    private var link: FrameClock?
     private var lastTimestamp: CFTimeInterval = 0
     private var monitors: [Any] = []
     private var pointerTimer: Timer?
@@ -704,9 +704,7 @@ final class BagController: NSObject {
     /// Starts the frame loop if it was paused. It pauses itself once everything is still.
     private func wake() {
         if link == nil {
-            let l = sceneView.displayLink(target: self, selector: #selector(tick(_:)))
-            l.add(to: .main, forMode: .common)
-            link = l
+            link = FrameClock(view: sceneView) { [weak self] clock in self?.tick(clock) }
         }
         if link?.isPaused == true {
             lastTimestamp = 0
@@ -714,7 +712,7 @@ final class BagController: NSObject {
         }
     }
 
-    @objc private func tick(_ link: CADisplayLink) {
+    private func tick(_ link: FrameClock) {
         let now = link.timestamp
         let dt = lastTimestamp == 0 ? 1.0 / 60 : min(1.0 / 20, max(1.0 / 240, now - lastTimestamp))
         lastTimestamp = now
@@ -736,10 +734,10 @@ final class BagController: NSObject {
             || CACurrentMediaTime() - lastAppliedAt < 0.5
             || CACurrentMediaTime() < pillHoldUntil
         if busy {
-            link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+            link.setRate(minimum: 30, preferred: 60)
         } else if model.idleFloat {
             // Gentle floating only needs a low frame rate.
-            link.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 24, preferred: 24)
+            link.setRate(minimum: 20, preferred: 24)
             saveOrigin()
         } else {
             link.isPaused = true
