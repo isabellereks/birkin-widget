@@ -89,6 +89,13 @@ final class BagController: NSObject {
     private var physics = BagPhysics()
     private var link: FrameClock?
     private var lastTimestamp: CFTimeInterval = 0
+    /// Last time anything happened to the bag: a pointer, a drop, a setting.
+    private var lastActivityAt: CFTimeInterval = CACurrentMediaTime()
+    /// How much of the idle float is showing, 0…1. Eases out so the bag comes to rest.
+    private var floatAmount: Double = 0
+    /// The float runs this long after the last activity, then the loop pauses
+    /// and nothing redraws until something wakes it.
+    private static let floatSpan: CFTimeInterval = 30
     private var monitors: [Any] = []
     private var pointerTimer: Timer?
     private var cancellables: Set<AnyCancellable> = []
@@ -365,6 +372,8 @@ final class BagController: NSObject {
         pointerTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 15, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.updatePointer() }
         }
+        // Let macOS batch these wake-ups with others.
+        pointerTimer?.tolerance = 0.03
     }
 
     private func updatePointer() {
@@ -724,6 +733,7 @@ final class BagController: NSObject {
 
     /// Starts the frame loop if it was paused. It pauses itself once everything is still.
     private func wake() {
+        lastActivityAt = CACurrentMediaTime()
         if link == nil {
             link = FrameClock(view: sceneView) { [weak self] clock in self?.tick(clock) }
         }
@@ -754,9 +764,18 @@ final class BagController: NSObject {
         let busy = !physics.isSettled || !falling.isEmpty || closeFlapAt != nil
             || CACurrentMediaTime() - lastAppliedAt < 0.5
             || CACurrentMediaTime() < pillHoldUntil
+
+        // Float only while someone is likely looking: recently touched, on
+        // screen and not in Low Power Mode. Then ease to rest and stop drawing.
+        let wantsFloat = model.idleFloat
+            && CACurrentMediaTime() - lastActivityAt < Self.floatSpan
+            && panel.occlusionState.contains(.visible)
+            && !ProcessInfo.processInfo.isLowPowerModeEnabled
+        floatAmount = wantsFloat ? min(1, floatAmount + dt / 1.2) : max(0, floatAmount - dt / 2)
+
         if busy {
             link.setRate(minimum: 30, preferred: 60)
-        } else if model.idleFloat {
+        } else if floatAmount > 0 {
             // Gentle floating only needs a low frame rate.
             link.setRate(minimum: 20, preferred: 24)
             saveOrigin()
@@ -768,10 +787,10 @@ final class BagController: NSObject {
 
     private func apply() {
         let t = physics.time
-        let float = model.idleFloat
-        let bob = float ? Float(sin(t * 1.15)) * 0.018 : 0
-        let sway = float ? sin(t * 0.8 + 1) * 0.014 : 0
-        let drift = float ? sin(t * 0.37) * 0.06 : 0
+        let float = floatAmount * floatAmount * (3 - 2 * floatAmount) // smoothstep
+        let bob = Float(sin(t * 1.15) * 0.018 * float)
+        let sway = sin(t * 0.8 + 1) * 0.014 * float
+        let drift = sin(t * 0.37) * 0.06 * float
 
         rig.pivot.simdPosition = BagRig.pivotBase + SIMD3(0, bob + Float(physics.hop.x) * 0.12, 0)
         let roll = Float(physics.swing.angle + sway)
