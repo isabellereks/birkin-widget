@@ -1,0 +1,23 @@
+{
+  "name": "birkin-windows",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "tauri": "tauri",
+    "models": "./scripts/export-models.sh"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
+    "@types/three": "^0.187.0",
+    "gltfpack": "^1.3.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}

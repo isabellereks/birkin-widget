@@ -10,6 +10,8 @@ curl -fsSL https://raw.githubusercontent.com/isabellereks/birkin-widget/main/ins
 
 macOS 13 Ventura or later. It updates itself from then on.
 
+**Windows (beta):** download `Birkin-Setup.exe` from the latest [Windows pre-release](https://github.com/isabellereks/birkin-widget/releases) and run it. A simpler version: no keychains or dust bag yet.
+
 ## Use
 
 - **Click** to take it out of the dust bag, then to open and close it
@@ -76,11 +78,25 @@ Open the settings and click **Quit**. To uninstall, quit it, then drag **Birkin*
 Run the install line again; it replaces the app with a fresh copy. Still stuck? [Open an issue](https://github.com/isabellereks/birkin-widget/issues).
 </details>
 
+<details>
+<summary><b>How do I use it on Windows?</b></summary>
+
+1. Open [Releases](https://github.com/isabellereks/birkin-widget/releases) and find the newest one marked **Pre-release** that says **Windows**.
+2. Download **Birkin-Setup-….exe** and open it.
+3. It isn't signed yet, so Windows may say it protected your PC. Click **More info**, then **Run anyway**.
+
+The bag appears near the bottom right of your screen. Drag it around, drop files on it, and double-click it to open the folder they're kept in. Right-click it, or click its icon by the clock, to change the bag, colour, leather and hardware or to take files out.
+
+It's a beta, so please [open an issue](https://github.com/isabellereks/birkin-widget/issues) if anything looks or works wrong. Say which Windows version you're on and add a screenshot if you can.
+</details>
+
 ## Build
 
 ```sh
 ./scripts/build-app.sh
 ```
+
+Windows version (needs Node and Rust): `cd windows && npm install && npx tauri build`. The bags are exported from the Mac app with `windows/scripts/export-models.sh`.
 
 ## License
 
