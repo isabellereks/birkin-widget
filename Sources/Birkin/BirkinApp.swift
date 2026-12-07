@@ -19,7 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        if Snapshot.runIfRequested(model: model) {
+        if Exporter.runIfRequested() || Snapshot.runIfRequested(model: model) {
             NSApp.terminate(nil)
             return
         }

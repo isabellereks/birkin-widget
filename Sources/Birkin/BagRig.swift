@@ -1512,3 +1512,31 @@ final class BagRig {
         return node
     }
 }
+
+// MARK: - Export
+
+extension BagRig {
+    /// What each material paints, for the Windows export: recoloured parts
+    /// by role; anything else keeps its own look.
+    func materialRoles() -> [ObjectIdentifier: String] {
+        var roles: [ObjectIdentifier: String] = [:]
+        let named: [(SCNMaterial, String)] = [(leather, "leather"), (trim, "trim"), (flapTrim, "trim"),
+                                              (handleLeather, "handle"), (interior, "interior"),
+                                              (flapInterior, "lining"), (metal, "metal"), (edge, "edge"),
+                                              (thread, "thread"), (fur, "fur")]
+        for (material, role) in named { roles[ObjectIdentifier(material)] = role }
+        for pair in shapeCopies {
+            if let role = roles[ObjectIdentifier(pair.original)] { roles[ObjectIdentifier(pair.copy)] = role }
+        }
+        return roles
+    }
+
+    /// Parts that aren't the bag itself: the dust bag, keychain, dropped
+    /// icons and the soft shadow under it.
+    var nonBagNodes: [SCNNode] {
+        var nodes = [charmPivot, icons]
+        if let dustBag { nodes.append(dustBag.node) }
+        bag.enumerateChildNodes { node, _ in if node.renderingOrder == -10 { nodes.append(node) } }
+        return nodes
+    }
+}

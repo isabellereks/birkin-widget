@@ -99,13 +99,29 @@ enum Textures {
         return makeImage(px.bytes, width: px.width, height: px.height, space: CGColorSpaceCreateDeviceRGB())
     }
 
+    /// How much a scan's roughness varies around the leather's base (per
+    /// standard deviation of the scan's detail).
+    static func scanRoughnessSpread(_ texture: LeatherTexture) -> Float {
+        texture == .box ? 0.02 : (texture == .swift ? 0.035 : 0.05)
+    }
+
+    /// How dark a scan's creases get.
+    static func scanOcclusionDepth(_ texture: LeatherTexture) -> Float {
+        switch texture {
+        case .box: 0.05
+        case .swift: 0.1
+        case .clemence: 0.14
+        default: 0.22
+        }
+    }
+
     /// Roughness: the leather's own base, varied by the scan's measured detail
     /// (stored as 128 +- 40 per standard deviation).
     private static func scanRoughness(_ texture: LeatherTexture) -> CGImage? {
         guard usesScan(texture), let name = texture.scan?.name,
               let px = scanPixels("\(name)-rough", channels: 1) else { return nil }
         let base = Float(texture.roughness)
-        let sd: Float = texture == .box ? 0.02 : (texture == .swift ? 0.035 : 0.05)
+        let sd = scanRoughnessSpread(texture)
         var out = [UInt8](repeating: 255, count: px.width * px.height * 4)
         for i in 0..<(px.width * px.height) {
             let r = min(1, max(0.05, base + (Float(px.bytes[i]) - 128) / 40 * sd))
@@ -119,12 +135,7 @@ enum Textures {
     private static func scanOcclusion(_ texture: LeatherTexture) -> CGImage? {
         guard usesScan(texture), let name = texture.scan?.name,
               let px = scanPixels("\(name)-ao", channels: 1) else { return nil }
-        let depth: Float = switch texture {
-        case .box: 0.05
-        case .swift: 0.1
-        case .clemence: 0.14
-        default: 0.22
-        }
+        let depth = scanOcclusionDepth(texture)
         var out = [UInt8](repeating: 255, count: px.width * px.height * 4)
         for i in 0..<(px.width * px.height) {
             let v = UInt8((1 - depth * (1 - Float(px.bytes[i]) / 255)) * 255)
