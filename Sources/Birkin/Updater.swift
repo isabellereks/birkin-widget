@@ -6,6 +6,9 @@ import CryptoKit
 /// and when asked, downloads the new build, swaps it in place and relaunches.
 @MainActor
 final class Updater: ObservableObject {
+    /// One updater however many bags are out.
+    static let shared = Updater()
+
     enum State: Equatable {
         case idle
         case checking

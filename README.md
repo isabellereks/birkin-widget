@@ -21,6 +21,7 @@ macOS 13 Ventura or later. It updates itself from then on.
 - **Pinch** or ⌥-scroll to resize
 - **Double-click** or **right-click** for colours, leathers, hardware and settings
 - **Double-click a colour** to tune its hue and intensity
+- **Duplicate** in settings to add another bag, each with its own look and files
 
 Files go to `~/Library/Application Support/Birkin/Bag`. "Empty Bag" puts them back.
 

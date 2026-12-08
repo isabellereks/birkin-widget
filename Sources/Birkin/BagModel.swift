@@ -5,8 +5,8 @@ import Combine
 final class BagModel: ObservableObject {
     @Published var leather: Leather {
         didSet {
-            defaults.set(leather.id, forKey: Keys.leather)
-            if leather != oldValue { tint = Self.loadTint(leather.id, defaults) }
+            defaults.set(leather.id, forKey: keys.leather)
+            if leather != oldValue { tint = Self.loadTint(leather.id, defaults, key: keys.tints) }
         }
     }
     /// Hue and intensity tweaks, remembered per colour.
@@ -16,11 +16,11 @@ final class BagModel: ObservableObject {
     /// Saved once the sliders pause, not on every tick of a drag.
     private func scheduleTintSave() {
         tintSave?.cancel()
-        let id = leather.id, value = tint, defaults = defaults
+        let id = leather.id, value = tint, defaults = defaults, key = keys.tints
         let work = DispatchWorkItem {
-            var all = defaults.dictionary(forKey: Keys.tints) as? [String: [Double]] ?? [:]
+            var all = defaults.dictionary(forKey: key) as? [String: [Double]] ?? [:]
             all[id] = value == .none ? nil : [value.hue, value.intensity]
-            defaults.set(all, forKey: Keys.tints)
+            defaults.set(all, forKey: key)
         }
         tintSave = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
@@ -28,59 +28,98 @@ final class BagModel: ObservableObject {
     /// The colour actually painted on the bag.
     var bagColor: NSColor { tint.apply(to: leather.color) }
 
-    private static func loadTint(_ id: String, _ defaults: UserDefaults) -> Tint {
-        guard let v = (defaults.dictionary(forKey: Keys.tints) as? [String: [Double]])?[id], v.count == 2 else { return .none }
+    private static func loadTint(_ id: String, _ defaults: UserDefaults, key: String) -> Tint {
+        guard let v = (defaults.dictionary(forKey: key) as? [String: [Double]])?[id], v.count == 2 else { return .none }
         return Tint(hue: v[0], intensity: v[1])
     }
-    @Published var charm: Charm { didSet { defaults.set(charm.rawValue, forKey: Keys.charm) } }
-    @Published var style: BagStyle { didSet { defaults.set(style.rawValue, forKey: Keys.style) } }
-    @Published var texture: LeatherTexture { didSet { defaults.set(texture.rawValue, forKey: Keys.texture) } }
-    @Published var hardware: Hardware { didSet { defaults.set(hardware.rawValue, forKey: Keys.hardware) } }
-    @Published var stitching: Stitching { didSet { defaults.set(stitching.rawValue, forKey: Keys.stitching) } }
-    @Published var scale: Double { didSet { defaults.set(scale, forKey: Keys.scale) } }
+    @Published var charm: Charm { didSet { defaults.set(charm.rawValue, forKey: keys.charm) } }
+    @Published var style: BagStyle { didSet { defaults.set(style.rawValue, forKey: keys.style) } }
+    @Published var texture: LeatherTexture { didSet { defaults.set(texture.rawValue, forKey: keys.texture) } }
+    @Published var hardware: Hardware { didSet { defaults.set(hardware.rawValue, forKey: keys.hardware) } }
+    @Published var stitching: Stitching { didSet { defaults.set(stitching.rawValue, forKey: keys.stitching) } }
+    @Published var scale: Double { didSet { defaults.set(scale, forKey: keys.scale) } }
     @Published var launchAtLogin: Bool = LoginItem.isEnabled {
         didSet { if launchAtLogin != LoginItem.isEnabled { launchAtLogin = LoginItem.set(launchAtLogin) } }
     }
-    @Published var idleFloat: Bool { didSet { defaults.set(idleFloat, forKey: Keys.idleFloat) } }
-    @Published var alwaysOnTop: Bool { didSet { defaults.set(alwaysOnTop, forKey: Keys.onTop) } }
+    @Published var idleFloat: Bool { didSet { defaults.set(idleFloat, forKey: keys.idleFloat) } }
+    @Published var alwaysOnTop: Bool { didSet { defaults.set(alwaysOnTop, forKey: keys.onTop) } }
     /// Arrives in its dust bag on first launch.
-    @Published var inDustBag: Bool { didSet { defaults.set(inDustBag, forKey: Keys.dustBag) } }
+    @Published var inDustBag: Bool { didSet { defaults.set(inDustBag, forKey: keys.dustBag) } }
     /// True when the menu bar is too full and macOS hid our icon behind the notch.
     @Published var menuBarIconHidden = false
     @Published private(set) var items: [BagItem] = []
 
-    let store = BagStore()
-    let updater = Updater()
+    /// nil for the first bag; duplicates get their own id, settings and folder.
+    let id: String?
+    var isPrimary: Bool { id == nil }
+    let store: BagStore
+    let updater = Updater.shared
     var onBringHere: (() -> Void)?
+    var onDuplicate: (() -> Void)?
+    var onPutAway: (() -> Void)?
 
     private let defaults = UserDefaults.standard
+    private let keys: BagKeys
 
-    private enum Keys {
-        static let leather = "leather"
-        static let tints = "tints"
-        static let style = "style"
-        static let charm = "charm"
-        static let texture = "texture"
-        static let hardware = "hardware"
-        static let stitching = "stitching"
-        static let scale = "scale"
-        static let idleFloat = "idleFloat"
-        static let onTop = "alwaysOnTop"
-        static let dustBag = "inDustBag"
+    /// The first bag keeps the original, unprefixed keys.
+    struct BagKeys {
+        let prefix: String
+        var leather: String { prefix + "leather" }
+        var tints: String { prefix + "tints" }
+        var style: String { prefix + "style" }
+        var charm: String { prefix + "charm" }
+        var texture: String { prefix + "texture" }
+        var hardware: String { prefix + "hardware" }
+        var stitching: String { prefix + "stitching" }
+        var scale: String { prefix + "scale" }
+        var idleFloat: String { prefix + "idleFloat" }
+        var onTop: String { prefix + "alwaysOnTop" }
+        var dustBag: String { prefix + "inDustBag" }
+        var origin: String { prefix + "bagOrigin" }
+        var centre: String { prefix + "bagCentre" }
+    }
+    var centreKey: String { keys.centre }
+    var originKey: String { keys.origin }
+
+    /// A duplicate starts out looking like `source`, empty and out of its dust bag.
+    convenience init(duplicating source: BagModel, id: String) {
+        self.init(id: id)
+        leather = source.leather
+        tint = source.tint
+        charm = source.charm
+        style = source.style
+        texture = source.texture
+        hardware = source.hardware
+        stitching = source.stitching
+        scale = source.scale
+        idleFloat = source.idleFloat
+        alwaysOnTop = source.alwaysOnTop
+        inDustBag = false
     }
 
-    init() {
-        leather = Leather.with(id: defaults.string(forKey: Keys.leather))
-        tint = Self.loadTint(Leather.with(id: defaults.string(forKey: Keys.leather)).id, defaults)
-        charm = Charm.with(id: defaults.string(forKey: Keys.charm))
-        style = BagStyle.with(id: defaults.string(forKey: Keys.style))
-        texture = LeatherTexture(rawValue: defaults.string(forKey: Keys.texture) ?? "") ?? .togo
-        hardware = Hardware(rawValue: defaults.string(forKey: Keys.hardware) ?? "") ?? .gold
-        stitching = Stitching(rawValue: defaults.string(forKey: Keys.stitching) ?? "") ?? .toneOnTone
-        scale = BagScale.clamp(defaults.object(forKey: Keys.scale) as? Double ?? BagScale.default)
-        idleFloat = defaults.object(forKey: Keys.idleFloat) as? Bool ?? true
-        alwaysOnTop = defaults.object(forKey: Keys.onTop) as? Bool ?? false
-        inDustBag = defaults.object(forKey: Keys.dustBag) as? Bool ?? true
+    /// Forgets a duplicate's settings once it's put away.
+    func forgetSettings() {
+        guard !isPrimary else { return }
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(keys.prefix) {
+            defaults.removeObject(forKey: key)
+        }
+    }
+
+    init(id: String? = nil) {
+        self.id = id
+        keys = BagKeys(prefix: id.map { "bag.\($0)." } ?? "")
+        store = BagStore(id: id)
+        leather = Leather.with(id: defaults.string(forKey: keys.leather))
+        tint = Self.loadTint(Leather.with(id: defaults.string(forKey: keys.leather)).id, defaults, key: keys.tints)
+        charm = Charm.with(id: defaults.string(forKey: keys.charm))
+        style = BagStyle.with(id: defaults.string(forKey: keys.style))
+        texture = LeatherTexture(rawValue: defaults.string(forKey: keys.texture) ?? "") ?? .togo
+        hardware = Hardware(rawValue: defaults.string(forKey: keys.hardware) ?? "") ?? .gold
+        stitching = Stitching(rawValue: defaults.string(forKey: keys.stitching) ?? "") ?? .toneOnTone
+        scale = BagScale.clamp(defaults.object(forKey: keys.scale) as? Double ?? BagScale.default)
+        idleFloat = defaults.object(forKey: keys.idleFloat) as? Bool ?? true
+        alwaysOnTop = defaults.object(forKey: keys.onTop) as? Bool ?? false
+        inDustBag = defaults.object(forKey: keys.dustBag) as? Bool ?? true
         items = store.items
     }
 

@@ -125,11 +125,14 @@ final class BagController: NSObject {
 
     /// Roomy enough that the open flap, a wide swing or a tilt never get clipped.
     private static let baseSize = CGSize(width: 500, height: 480)
-    private static let originKey = "bagOrigin"
-    private static let centreKey = "bagCentre"
+    /// A new duplicate appears beside this frame instead of mid-screen.
+    private var placeBeside: NSRect?
+    var frame: NSRect { panel.frame }
+    private var closed = false
 
-    init(model: BagModel) {
+    init(model: BagModel, beside: NSRect? = nil) {
         self.model = model
+        placeBeside = beside
         rig = BagRig(style: model.style)
         let size = Self.baseSize
         panel = BagPanel(
@@ -151,6 +154,24 @@ final class BagController: NSObject {
     func show() {
         panel.orderFrontRegardless()
         wake()
+        saveOrigin()
+    }
+
+    /// Takes the bag off screen for good and stops everything it was running.
+    func close() {
+        closed = true
+        studio.close()
+        link?.invalidate()
+        link = nil
+        pointerTimer?.invalidate()
+        pointerTimer = nil
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors.removeAll()
+        cancellables.removeAll()
+        sceneView.controller = nil
+        sceneView.scene = nil
+        panel.orderOut(nil)
+        panel.close()
     }
 
     // MARK: - Setup
@@ -298,14 +319,21 @@ final class BagController: NSObject {
         if oldFrame.width > 1, panel.isVisible {
             // Keep the bag's centre where it was.
             origin = CGPoint(x: oldFrame.midX - newSize.width / 2, y: oldFrame.midY - newSize.height / 2)
-        } else if let saved = UserDefaults.standard.string(forKey: Self.centreKey) {
+        } else if let saved = UserDefaults.standard.string(forKey: model.centreKey) {
             let c = NSPointFromString(saved)
             origin = CGPoint(x: c.x - newSize.width / 2, y: c.y - newSize.height / 2)
-        } else if let saved = UserDefaults.standard.string(forKey: Self.originKey) {
+        } else if let saved = UserDefaults.standard.string(forKey: model.originKey) {
             // Older versions saved the corner of a smaller window.
             let o = NSPointFromString(saved)
             let c = CGPoint(x: o.x + 200 * s, y: o.y + 190 * s)
             origin = CGPoint(x: c.x - newSize.width / 2, y: c.y - newSize.height / 2)
+        } else if let beside = placeBeside {
+            // Just to the right of the bag it was copied from, on the same screen.
+            let vf = (NSScreen.screens.first { $0.frame.intersects(beside) } ?? NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+            var x = beside.midX + beside.width * 0.45 - newSize.width / 2
+            if x + newSize.width * 0.7 > vf.maxX { x = beside.midX - beside.width * 0.45 - newSize.width / 2 }
+            origin = CGPoint(x: x, y: beside.midY - newSize.height / 2)
+            placeBeside = nil
         } else {
             let vf = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
             origin = CGPoint(x: vf.midX - newSize.width / 2, y: vf.midY - newSize.height / 2)
@@ -733,6 +761,7 @@ final class BagController: NSObject {
 
     /// Starts the frame loop if it was paused. It pauses itself once everything is still.
     private func wake() {
+        guard !closed else { return }
         lastActivityAt = CACurrentMediaTime()
         if link == nil {
             link = FrameClock(view: sceneView) { [weak self] clock in self?.tick(clock) }
@@ -827,8 +856,8 @@ final class BagController: NSObject {
     private func saveOrigin() {
         let size = panel.frame.size
         let value = NSStringFromPoint(CGPoint(x: physics.origin.x + size.width / 2, y: physics.origin.y + size.height / 2))
-        if UserDefaults.standard.string(forKey: Self.centreKey) != value {
-            UserDefaults.standard.set(value, forKey: Self.centreKey)
+        if UserDefaults.standard.string(forKey: model.centreKey) != value {
+            UserDefaults.standard.set(value, forKey: model.centreKey)
         }
     }
 }

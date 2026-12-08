@@ -14,8 +14,10 @@ struct BirkinApp: App {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = BagModel()
-    private var controller: BagController?
+    /// Every bag on screen, the first one included.
+    private var controllers: [ObjectIdentifier: (model: BagModel, controller: BagController)] = [:]
     private var statusItem: StatusItemController?
+    private static let extraBagsKey = "extraBags"
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -23,12 +25,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
             return
         }
-        let controller = BagController(model: model)
-        controller.show()
-        self.controller = controller
+        open(model)
+        let ids = UserDefaults.standard.stringArray(forKey: Self.extraBagsKey) ?? []
+        for id in ids where UUID(uuidString: id) != nil { open(BagModel(id: id)) }
         statusItem = StatusItemController(model: model)
         model.updater.start()
         Textures.prewarm()
         CharmMeshes.prewarm(first: model.charm)
+    }
+
+    private func open(_ bag: BagModel, beside: NSRect? = nil) {
+        let controller = BagController(model: bag, beside: beside)
+        controllers[ObjectIdentifier(bag)] = (bag, controller)
+        bag.onDuplicate = { [weak self, weak bag] in if let bag { self?.duplicate(bag) } }
+        bag.onPutAway = { [weak self, weak bag] in if let bag { self?.putAway(bag) } }
+        controller.show()
+    }
+
+    private func duplicate(_ source: BagModel) {
+        let id = UUID().uuidString
+        let copy = BagModel(duplicating: source, id: id)
+        let ids = UserDefaults.standard.stringArray(forKey: Self.extraBagsKey) ?? []
+        UserDefaults.standard.set(ids + [id], forKey: Self.extraBagsKey)
+        open(copy, beside: controllers[ObjectIdentifier(source)]?.controller.frame)
+    }
+
+    /// Puts a duplicate away, first returning anything inside to where it came from.
+    private func putAway(_ bag: BagModel) {
+        guard !bag.isPrimary, let id = bag.id, let entry = controllers[ObjectIdentifier(bag)] else { return }
+        if !bag.items.isEmpty {
+            let alert = NSAlert()
+            alert.messageText = "Put this bag away?"
+            alert.informativeText = bag.items.count == 1
+                ? "The 1 thing inside goes back where it came from."
+                : "The \(bag.items.count.formatted()) things inside go back where they came from."
+            alert.addButton(withTitle: "Put Away")
+            alert.addButton(withTitle: "Cancel")
+            NSApp.activate(ignoringOtherApps: true)
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            bag.takeOutAll()
+            // Anything that couldn't go back keeps the bag out.
+            guard bag.items.isEmpty else { return }
+        }
+        entry.controller.close()
+        controllers[ObjectIdentifier(bag)] = nil
+        bag.store.removeIfEmpty()
+        bag.forgetSettings()
+        let ids = UserDefaults.standard.stringArray(forKey: Self.extraBagsKey) ?? []
+        UserDefaults.standard.set(ids.filter { $0 != id }, forKey: Self.extraBagsKey)
     }
 }
