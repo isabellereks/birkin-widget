@@ -263,18 +263,20 @@ struct BagPhysics {
             dust.step(to: dustTarget, k: 26, c: 10.2, dt: h)
             dust.v = max(-0.95, min(0.95, dust.v))
             // Loose cotton lags the bag's lurches and hangs with gravity as it
-            // tips; it bounces when jerked up or down.
-            drape.v += (-accel.dx * 0.006 - swingAccel * 0.8) * h
-            drape.step(to: -swing.angle * 0.6, k: 55, c: 4.5, dt: h)
-            drape.x = max(-0.8, min(0.8, drape.x))
-            billow.v += -accel.dy * 0.004 * h
-            billow.step(to: 0, k: 110, c: 6, dt: h)
-            billow.x = max(-0.6, min(0.6, billow.x))
-            // Cord ends: light, on ~6 cm of cord, slightly different lengths.
+            // tips. It's heavy cloth: it follows slowly and settles in one
+            // soft sway, with no flutter.
+            drape.v += (-accel.dx * 0.004 - swingAccel * 0.55) * h
+            drape.step(to: -swing.angle * 0.5, k: 38, c: 7.4, dt: h)
+            drape.x = max(-0.6, min(0.6, drape.x))
+            billow.v += -accel.dy * 0.0025 * h
+            billow.step(to: 0, k: 70, c: 10, dt: h)
+            billow.x = max(-0.4, min(0.4, billow.x))
+            // Cord ends: thick cotton cord with leather tips, on ~6 cm of
+            // cord, slightly different lengths; they swing and stop quickly.
             cordA.step(length: 70 * scale, gravity: Self.gravity, pivotAccel: pivotAccel(radius: 50),
-                       damping: 1.9, drag: 0.5, dt: h)
+                       damping: 3.2, drag: 0.9, dt: h)
             cordB.step(length: 80 * scale, gravity: Self.gravity, pivotAccel: pivotAccel(radius: 50),
-                       damping: 2.2, drag: 0.5, dt: h)
+                       damping: 3.6, drag: 0.9, dt: h)
             for i in 0..<2 {
                 var p = i == 0 ? cordA : cordB
                 if abs(p.angle) > 0.8 {
@@ -314,10 +316,10 @@ struct BagPhysics {
         charm.velocity += 2.8 * strength
         lockLift.v += 1.2 * strength
         clocheLift.v += 1.8 * strength
-        billow.v += 1.6 * strength
-        drape.v -= 0.8 * strength
-        cordA.velocity += 2.4 * strength
-        cordB.velocity -= 1.8 * strength
+        billow.v += 1.0 * strength
+        drape.v -= 0.5 * strength
+        cordA.velocity += 1.8 * strength
+        cordB.velocity -= 1.4 * strength
     }
 
     mutating func tap() {
