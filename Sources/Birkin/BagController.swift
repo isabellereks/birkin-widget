@@ -167,6 +167,27 @@ final class BagController: NSObject {
     private func runDemo() {
         // BIRKIN_DEMO_DELAY=<s> waits first, as someone would before clicking.
         let delay = Double(ProcessInfo.processInfo.environment["BIRKIN_DEMO_DELAY"] ?? "") ?? 0
+        // BIRKIN_DEMO=spin: scroll-spins the bag for 4 s, bare then with a keychain.
+        if ProcessInfo.processInfo.environment["BIRKIN_DEMO"] == "spin" {
+            model.inDustBag = false
+            model.charm = .none
+            for (start, charm) in [(4.0, Charm.none), (10.0, Charm.bunny)] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay + start - 1.5) { [weak self] in self?.model.charm = charm }
+                for i in 0..<240 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay + start + Double(i) / 60) { [weak self] in
+                        guard let self else { return }
+                        if i == 0 { self.frameLog?.note("▶︎ spin \(charm.rawValue)"); flushPrint("[demo] spin \(charm.rawValue)") }
+                        self.physics.spin(0.02)
+                        self.wake()
+                    }
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay + 15.5) { [weak self] in
+                self?.frameLog?.summary()
+                NSApp.terminate(nil)
+            }
+            return
+        }
         let steps: [(Double, String, @MainActor (BagModel) -> Void)] = [
             (0.5, "wrap", { $0.inDustBag = true }),
             (2.0, "unwrap", { $0.inDustBag = false }),
@@ -869,11 +890,14 @@ final class BagController: NSObject {
         // SceneKit redraws at the display's full rate (120 Hz on ProMotion)
         // after any change, whatever rate we pose at, and only caps itself
         // at whole fractions of the display strictly below what's asked
-        // (25 gives 24; anything from 60 up is uncapped). Busy, that's fine;
-        // floating, it was drawing each slow pose five times over.
+        // (25 gives 24; anything from 60 up is uncapped). So when moving,
+        // pose at the display's rate too: posing at 60 on a 120 Hz screen
+        // showed some poses for one frame and others for three, which
+        // judders on a spin. Floating, it was drawing each slow pose five times over.
         if busy {
-            link.setRate(minimum: 30, preferred: 60)
-            if sceneView.preferredFramesPerSecond != 60 { sceneView.preferredFramesPerSecond = 60 }
+            let display = Float(panel.screen?.maximumFramesPerSecond ?? 60)
+            link.setRate(minimum: 60, preferred: max(60, display))
+            if sceneView.preferredFramesPerSecond != Int(display) { sceneView.preferredFramesPerSecond = Int(display) }
         } else if floatAmount > 0 {
             // Gentle floating only needs a low frame rate; draw once per pose.
             link.setRate(minimum: 20, preferred: 24)
