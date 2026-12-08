@@ -10,21 +10,42 @@ struct BagItem: Codable, Identifiable, Hashable {
 
 /// Keeps the files that were thrown into the bag. They are moved into
 /// ~/Library/Application Support/Birkin/Bag and can be put back where they came from.
+/// Duplicate bags keep theirs in Birkin/Bags/<id>.
 @MainActor
 final class BagStore {
     let folder: URL
     private let manifestURL: URL
+    /// Holds every bag; nothing inside it can be dropped into a bag.
+    private let support: URL
+    private let home: URL?
     private(set) var items: [BagItem] = []
     private let fm = FileManager.default
 
-    init() {
-        let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    init(id: String? = nil) {
+        support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Birkin", isDirectory: true)
-        folder = support.appendingPathComponent("Bag", isDirectory: true)
-        manifestURL = support.appendingPathComponent("manifest.json")
+        if let id, let uuid = UUID(uuidString: id) {
+            let home = support.appendingPathComponent("Bags", isDirectory: true)
+                .appendingPathComponent(uuid.uuidString, isDirectory: true)
+            self.home = home
+            folder = home.appendingPathComponent("Bag", isDirectory: true)
+            manifestURL = home.appendingPathComponent("manifest.json")
+        } else {
+            home = nil
+            folder = support.appendingPathComponent("Bag", isDirectory: true)
+            manifestURL = support.appendingPathComponent("manifest.json")
+        }
         try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
         load()
         reconcile()
+    }
+
+    /// Deletes a duplicate's empty folder once it's put away.
+    func removeIfEmpty() {
+        guard let home, items.isEmpty,
+              ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).allSatisfy({ $0.hasPrefix(".") })
+        else { return }
+        try? fm.removeItem(at: home)
     }
 
     func url(for item: BagItem) -> URL {
@@ -35,11 +56,11 @@ final class BagStore {
     func add(_ urls: [URL], copy: Bool) -> (added: [BagItem], errors: [Error]) {
         var added: [BagItem] = []
         var errors: [Error] = []
-        let bagPath = folder.resolvingSymlinksInPath().path
+        let bagPath = support.resolvingSymlinksInPath().path
 
         for url in urls {
             let source = url.standardizedFileURL
-            // Ignore things already in the bag, the bag itself, or a folder holding it.
+            // Ignore things already in a bag, the bags themselves, or a folder holding them.
             let real = source.resolvingSymlinksInPath().path
             if real == bagPath || real.hasPrefix(bagPath + "/") || bagPath.hasPrefix(real + "/") { continue }
             let dest = uniqueURL(in: folder, name: source.lastPathComponent)

@@ -40,6 +40,14 @@ final class FrameClock {
         }
     }
 
+    /// Stops for good. The display link holds on to its target until this.
+    func invalidate() {
+        if #available(macOS 14, *), let l = link as? CADisplayLink { l.invalidate() }
+        link = nil
+        timer?.invalidate()
+        timer = nil
+    }
+
     /// Frames per second to aim for (busy 60, idle floating 24).
     func setRate(minimum: Float, preferred: Float) {
         if #available(macOS 14, *), let l = link as? CADisplayLink {

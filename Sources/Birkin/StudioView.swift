@@ -221,7 +221,11 @@ struct StudioView: View {
                 GlassIconButton(symbol: "location.fill", label: "Bring here") { model.onBringHere?() }
                 GlassIconButton(symbol: "tray.and.arrow.up.fill", label: "Empty bag") { model.takeOutAll() }
                     .disabled(model.items.isEmpty)
+                GlassIconButton(symbol: "plus.square.on.square", label: "Duplicate") { model.onDuplicate?() }
                 Spacer()
+                if !model.isPrimary {
+                    GlassIconButton(symbol: "xmark", label: "Put away") { model.onPutAway?() }
+                }
                 GlassIconButton(symbol: "power", label: "Quit") { NSApp.terminate(nil) }
             }
             .padding(.top, 10)
