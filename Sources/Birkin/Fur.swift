@@ -65,8 +65,16 @@ enum Fur {
             element = SCNGeometryElement(indices: idx, primitiveType: .triangles)
         }
 
+        /// Built once; every keychain gets a copy, which shares the uploaded
+        /// GPU mesh (a few hundred thousand triangles) instead of sending it
+        /// again each time the keychain is chosen.
+        private var base: SCNGeometry?
+
         func geometry(_ material: SCNMaterial) -> SCNGeometry {
-            let g = SCNGeometry(sources: sources, elements: [element])
+            let shared = base ?? SCNGeometry(sources: sources, elements: [element])
+            base = shared
+            // swiftlint:disable:next force_cast
+            let g = shared.copy() as! SCNGeometry
             g.materials = [material]
             return g
         }

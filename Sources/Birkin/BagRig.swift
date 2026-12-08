@@ -278,6 +278,12 @@ final class BagRig {
 
     // MARK: - Keychain
 
+    /// Every keychain built once, unattached, so its shaders can be compiled
+    /// before it's first chosen.
+    func charmPreviews() -> [SCNNode] {
+        Charm.allCases.compactMap { CharmBuilder.make($0, metal: metal, fur: fur) }
+    }
+
     func setCharm(_ charm: Charm) {
         guard charm != self.charm else { return }
         self.charm = charm

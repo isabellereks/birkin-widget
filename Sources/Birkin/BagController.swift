@@ -129,6 +129,8 @@ final class BagController: NSObject {
     private var placeBeside: NSRect?
     var frame: NSRect { panel.frame }
     private var closed = false
+    private let frameLog = FrameLog.make()
+    private var lastBusy = false
 
     init(model: BagModel, beside: NSRect? = nil) {
         self.model = model
@@ -155,6 +157,57 @@ final class BagController: NSObject {
         panel.orderFrontRegardless()
         wake()
         saveOrigin()
+        if ProcessInfo.processInfo.environment["BIRKIN_DEMO"] != nil { runDemo() }
+    }
+
+    /// Development aid: `BIRKIN_DEMO=1` (with `BIRKIN_FRAMELOG=1`) runs the
+    /// bag through unwrapping, switching with and without its dust bag,
+    /// opening and keychains, then prints a summary and quits. Changes the
+    /// settings of whichever build runs it.
+    private func runDemo() {
+        // BIRKIN_DEMO_DELAY=<s> waits first, as someone would before clicking.
+        let delay = Double(ProcessInfo.processInfo.environment["BIRKIN_DEMO_DELAY"] ?? "") ?? 0
+        let steps: [(Double, String, @MainActor (BagModel) -> Void)] = [
+            (0.5, "wrap", { $0.inDustBag = true }),
+            (2.0, "unwrap", { $0.inDustBag = false }),
+            (5.0, "switch tabby", { $0.style = .tabby }),
+            (7.0, "switch flap", { $0.style = .flap }),
+            (9.0, "switch birkin30 (cached)", { $0.style = .birkin30 }),
+            (11.0, "wrap", { $0.inDustBag = true }),
+            (13.0, "switch bonnie wrapped", { $0.style = .bonnie }),
+            (15.0, "unwrap", { $0.inDustBag = false }),
+            (18.0, "switch ladyDior", { $0.style = .ladyDior }),
+            (20.0, "charm cherry", { $0.charm = .cherry }),
+            (21.5, "charm bunny", { $0.charm = .bunny }),
+            (23.0, "charm bear", { $0.charm = .bear }),
+            (24.5, "charm flowers", { $0.charm = .flowers }),
+            (26.0, "charm pom", { $0.charm = .pom }),
+            (27.5, "charm bunny again", { $0.charm = .bunny }),
+            (28.5, "switch birkin30", { $0.style = .birkin30 }),
+        ]
+        for (at, name, action) in steps {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay + at) { [weak self] in
+                guard let self else { return }
+                self.frameLog?.note("▶︎ \(name)")
+                flushPrint("[demo] \(name)")
+                action(self.model)
+            }
+        }
+        // Opening: as a double-click does.
+        for (at, open) in [(31.0, true), (33.0, false)] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay + at) { [weak self] in
+                guard let self else { return }
+                flushPrint("[demo] \(open ? "open" : "close")")
+                self.heldOpen = open
+                self.physics.flapTarget = open ? 1 : 0
+                self.lastAppliedAt = CACurrentMediaTime()
+                self.wake()
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay + 35.5) { [weak self] in
+            self?.frameLog?.summary()
+            NSApp.terminate(nil)
+        }
     }
 
     /// Takes the bag off screen for good and stops everything it was running.
@@ -206,6 +259,7 @@ final class BagController: NSObject {
         sceneView.rendersContinuously = false
         sceneView.isPlaying = false
         sceneView.allowsCameraControl = false
+        if let frameLog { sceneView.delegate = frameLog.render }
         sceneView.registerForDraggedTypes([.fileURL])
     }
 
@@ -232,7 +286,9 @@ final class BagController: NSObject {
             .sink { [weak self] charm in
                 guard let self else { return }
                 let first = self.rig.charm == .none && charm != .none && !self.appliedOnce
+                let start = CACurrentMediaTime()
                 self.rig.setCharm(charm)
+                self.frameLog?.measure("charm \(charm.rawValue)", since: start)
                 if !first {
                     // Clipped on with a little swing.
                     self.physics.charm.velocity += 3
@@ -519,10 +575,15 @@ final class BagController: NSObject {
         falling.removeAll()
         // Bags already built stay ready, so switching back is instant.
         rigs[rig.style] = rig
+        let buildStart = CACurrentMediaTime()
+        let cached = rigs[style] != nil
         let next = rigs[style] ?? BagRig(style: style)
+        frameLog?.measure(cached ? "switch \(style.rawValue) (cached)" : "switch \(style.rawValue) build", since: buildStart)
+        let applyStart = CACurrentMediaTime()
         next.apply(leather: model.leather, tint: model.tint, texture: model.texture,
                    hardware: model.hardware, stitching: model.stitching)
         next.setCharm(model.charm)
+        frameLog?.measure("switch apply", since: applyStart)
         rig = next
         sceneView.scene = next.scene
         sceneView.pointOfView = next.camera
@@ -773,6 +834,8 @@ final class BagController: NSObject {
     }
 
     private func tick(_ link: FrameClock) {
+        let tickStart = CACurrentMediaTime()
+        defer { frameLog?.endTick(start: tickStart, busy: link.isPaused == false && lastBusy) }
         let now = link.timestamp
         let dt = lastTimestamp == 0 ? 1.0 / 60 : min(1.0 / 20, max(1.0 / 240, now - lastTimestamp))
         lastTimestamp = now
@@ -802,15 +865,25 @@ final class BagController: NSObject {
             && !ProcessInfo.processInfo.isLowPowerModeEnabled
         floatAmount = wantsFloat ? min(1, floatAmount + dt / 1.2) : max(0, floatAmount - dt / 2)
 
+        lastBusy = busy
+        // SceneKit redraws at the display's full rate (120 Hz on ProMotion)
+        // after any change, whatever rate we pose at, and only caps itself
+        // at whole fractions of the display strictly below what's asked
+        // (25 gives 24; anything from 60 up is uncapped). Busy, that's fine;
+        // floating, it was drawing each slow pose five times over.
         if busy {
             link.setRate(minimum: 30, preferred: 60)
+            if sceneView.preferredFramesPerSecond != 60 { sceneView.preferredFramesPerSecond = 60 }
         } else if floatAmount > 0 {
-            // Gentle floating only needs a low frame rate.
+            // Gentle floating only needs a low frame rate; draw once per pose.
             link.setRate(minimum: 20, preferred: 24)
+            if sceneView.preferredFramesPerSecond != 25 { sceneView.preferredFramesPerSecond = 25 }
             saveOrigin()
+            prewarmNextBag()
         } else {
             link.isPaused = true
             saveOrigin()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in self?.prewarmNextBag() }
         }
     }
 
@@ -831,8 +904,10 @@ final class BagController: NSObject {
         let grow = 1 + Float(physics.hover.x) * 0.03
         rig.bag.simdScale = SIMD3(grow * (1 + squash * 0.5), grow * (1 - squash), grow * (1 + squash * 0.5)) * rig.baseScale
 
+        let dustStart = CACurrentMediaTime()
         rig.setDust(Float(physics.dust.x), drape: Float(physics.drape.x), billow: Float(physics.billow.x),
                     cordAngles: [Float(physics.cordA.angle), Float(physics.cordB.angle)], roll: roll)
+        frameLog?.measure("dust", since: dustStart)
         rig.poseCharm(angle: Float(physics.charm.angle), roll: roll, dust: Float(physics.dust.x))
         rig.pose(open: Float(min(1, max(0, physics.flap.x))),
                  dropAngle: Float(physics.drop.x),
@@ -851,6 +926,32 @@ final class BagController: NSObject {
     /// the first click and the first double-click are instant.
     private func warmUp() {
         studio.prewarm()
+        // Compile shaders for this bag (dust bag included, even if it's
+        // off) and every keychain on SceneKit's loader thread, so nothing
+        // stalls a frame the first time it's shown.
+        sceneView.prepare([rig.scene] + rig.charmPreviews(), completionHandler: nil)
+        prewarmQueue = [.birkin30, .flap, .ladyDior, .tabby, .bonnie].filter { $0 != rig.style }
+    }
+
+    /// The other bags, built one at a time while everything is at rest
+    /// (where a pause can't be seen), so switching to one never stalls.
+    private var prewarmQueue: [BagStyle] = []
+    private var prewarmAt: CFTimeInterval = 0
+
+    private func prewarmNextBag() {
+        let idle = CACurrentMediaTime() - lastActivityAt
+        let resting = (link?.isPaused ?? true) && idle > 1.5
+        let drifting = !lastBusy && floatAmount > 0 && idle > 8
+        guard !closed, !prewarmQueue.isEmpty, resting || drifting, falling.isEmpty,
+              CACurrentMediaTime() > prewarmAt else { return }
+        let style = prewarmQueue.removeFirst()
+        prewarmAt = CACurrentMediaTime() + 2
+        guard rigs[style] == nil, style != rig.style else { prewarmAt = 0; return prewarmNextBag() }
+        let start = CACurrentMediaTime()
+        let built = BagRig(style: style)
+        rigs[style] = built
+        sceneView.prepare([built.scene], completionHandler: nil)
+        frameLog?.measure("prebuilt \(style.rawValue) at rest", since: start)
     }
 
     private func saveOrigin() {
