@@ -106,6 +106,10 @@ final class BagRig {
     private let flapTrim = SCNMaterial()
     private let flapInterior = SCNMaterial()
     private var dustBag: DustBag?
+    private var bagCastsShadows = true
+    /// The bag's own parts that cast shadows, gathered once so switching
+    /// them off and on as it goes in and out of its dust bag costs nothing.
+    private var shadowCasters: [SCNNode] = []
 
     // Rest positions that move as the bag opens.
     private let hingeRest = SIMD3<Float>(0, 0.744, -0.062)
@@ -1460,6 +1464,9 @@ final class BagRig {
 
     /// The cotton drawstring bag it arrives in, fitted to this bag.
     private func buildDustBag() {
+        // Everything already on the bag that casts (the soft floor shadow
+        // doesn't, and stays that way).
+        bag.enumerateHierarchy { node, _ in if node.castsShadow { shadowCasters.append(node) } }
         let dust = DustBag(around: bag)
         dustBag = dust
         dust.node.enumerateHierarchy { node, _ in node.categoryBitMask = Self.hitMask }
@@ -1474,6 +1481,13 @@ final class BagRig {
         clochePivot.isHidden = u < 0.7
         lockPivot.isHidden = u < 0.7
         guard let dustBag else { return }
+        // Wrapped, the bag is out of sight: it mustn't throw shadows through
+        // the cloth (its handles would print a dark band on the front).
+        let shadows = u > 0.12
+        if shadows != bagCastsShadows {
+            bagCastsShadows = shadows
+            for node in shadowCasters { node.castsShadow = shadows }
+        }
         dustBag.node.isHidden = u > 0.995
         guard u <= 0.995 else { return }
         // Solid cotton the whole way; it only fades as it drops out of view.
