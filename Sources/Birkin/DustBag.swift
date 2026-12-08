@@ -24,6 +24,8 @@ final class DustBag {
     private let fabric = SCNMaterial()
     private let cordMaterial = SCNMaterial()
     private let threadMaterial = SCNMaterial()
+    private let shadowMaterial = SCNMaterial()
+    private let shadowNode = SCNNode()
     private var knots: [SCNNode] = []
 
     /// The bag's silhouette by height (half width, front, back), padded.
@@ -46,6 +48,16 @@ final class DustBag {
     private var topY: Float = 1
     /// Height of the drawstring channel.
     private var channel: Float = 0.045
+    /// The gathered frill standing above the channel.
+    private var ruffle: Float = 0.035
+    private var blurD: [Float] = []
+    /// Per-vertex soft occlusion (fold valleys, gathers, the pool's hollows).
+    private var shade: [SIMD3<Float>] = []
+    private var cordSurface: [SIMD3<Float>] = []
+    private var cordLift: [Float] = []
+    private var shadowPos: [SIMD3<Float>] = []
+    private var shadowNrm: [SIMD3<Float>] = []
+    private var shadowMesh: DynamicMesh?
     /// Where the sides start drawing in toward the gathered top.
     private var taperY: Float = 0.6
     /// The bag: bottom, top of body, top of handles; centre depth.
@@ -106,6 +118,7 @@ final class DustBag {
         buildMeshes()
         node.addChildNode(cloth)
         node.addChildNode(stitchNode)
+        node.addChildNode(shadowNode)
         node.addChildNode(cordNode)
         pose(0, drape: 0, billow: 0)
     }
@@ -117,21 +130,21 @@ final class DustBag {
         // nap that catches light only at grazing angles.
         fabric.lightingModel = .physicallyBased
         fabric.diffuse.contents = Self.unbleached()
-        // Flecks and slubs at real size: one tile is 12 cm.
-        fabric.diffuse.contentsTransform = SCNMatrix4MakeScale(30 / 12, 30 / 12, 1)
+        // Flecks and slubs at real size: one tile is 24 cm, so big panels
+        // don't show it repeating.
+        fabric.diffuse.contentsTransform = SCNMatrix4MakeScale(30 / 24, 30 / 24, 1)
         fabric.diffuse.wrapS = .repeat
         fabric.diffuse.wrapT = .repeat
         fabric.diffuse.mipFilter = .linear
         fabric.roughness.contents = NSNumber(value: 0.96)
         fabric.metalness.contents = NSNumber(value: 0)
         if let scan = Textures.fabric("cotton") {
-            // Scanned cotton (a 26.4 cm sample; 1 unit = 30 cm), at true scale.
-            let tile = SCNMatrix4MakeScale(30 / 26.4, 30 / 26.4, 1)
+            // Only the scanned weave's relief, gently, at true scale (a 26.4 cm
+            // sample; 1 unit = 30 cm). Its baked shading tiles into blotches
+            // across panels this size; shading comes from the folds instead.
             fabric.normal.contents = scan.normal
-            fabric.normal.intensity = 0.7
-            fabric.ambientOcclusion.contents = scan.occlusion
-            fabric.multiply.contents = scan.detail
-            for p in [fabric.normal, fabric.ambientOcclusion, fabric.multiply] { p.contentsTransform = tile }
+            fabric.normal.intensity = 0.45
+            fabric.normal.contentsTransform = SCNMatrix4MakeScale(30 / 26.4, 30 / 26.4, 1)
         } else {
             fabric.normal.contents = Textures.cotton()
             fabric.normal.intensity = 0.3
@@ -165,9 +178,10 @@ final class DustBag {
         // brown cord some houses use, for comparison.
         let brown = ProcessInfo.processInfo.environment["BIRKIN_CORD"] == "brown"
         cordMaterial.lightingModel = .physicallyBased
+        // White: a touch cooler and brighter than the oat cloth, so it reads.
         cordMaterial.diffuse.contents = brown
             ? NSColor(srgbRed: 0.2, green: 0.14, blue: 0.11, alpha: 1)
-            : NSColor(srgbRed: 0.7, green: 0.7, blue: 0.68, alpha: 1)
+            : NSColor(srgbRed: 0.93, green: 0.93, blue: 0.94, alpha: 1)
         cordMaterial.roughness.contents = NSNumber(value: 0.9)
         cordMaterial.metalness.contents = NSNumber(value: 0)
         cordMaterial.normal.contents = Self.fibres()
@@ -176,6 +190,37 @@ final class DustBag {
         cordMaterial.normal.wrapT = .repeat
         cordMaterial.normal.mipFilter = .linear
         // No edge brightening: a slim cord is nearly all edge and would glow.
+
+        // The cord's soft contact shadow on the cloth: a dark strip that
+        // fades out to both sides.
+        shadowMaterial.lightingModel = .constant
+        shadowMaterial.diffuse.contents = NSColor(srgbRed: 0.2, green: 0.16, blue: 0.12, alpha: 1)
+        shadowMaterial.transparent.contents = Self.softStripe()
+        shadowMaterial.transparencyMode = .aOne
+        shadowMaterial.blendMode = .alpha
+        shadowMaterial.writesToDepthBuffer = false
+        shadowMaterial.isDoubleSided = true
+    }
+
+    private static var stripeCache: CGImage?
+
+    /// A horizontal alpha ramp: clear at both edges, densest in the middle.
+    private static func softStripe() -> CGImage? {
+        if let stripeCache { return stripeCache }
+        let w = 64, h = 4
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        for x in 0..<w {
+            let t = Float(x) / Float(w - 1) * 2 - 1
+            let a = UInt8(255 * 0.42 * exp(-t * t * 4.5))
+            for y in 0..<h { px[(y * w + x) * 4 + 3] = a }
+        }
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let provider = CGDataProvider(data: Data(px) as CFData) else { return nil }
+        let image = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
+                            space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                            provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        stripeCache = image
+        return image
     }
 
     private static var fibresCache: CGImage?
@@ -243,12 +288,12 @@ final class DustBag {
         }
         let cloud = noise(4), mid = noise(16)
         var shade = [Float](repeating: 0, count: size * size)
-        for i in shade.indices { shade[i] = (cloud[i] - 0.5) * 0.05 + (mid[i] - 0.5) * 0.03 }
+        for i in shade.indices { shade[i] = (cloud[i] - 0.5) * 0.018 + (mid[i] - 0.5) * 0.012 }
         // Slubs: short soft streaks along the weft, a touch lighter or darker.
         for _ in 0..<90 {
             let cx = Int(random() * Float(size)), cy = Int(random() * Float(size))
             let len = 20 + Int(random() * 50)
-            let amt = -0.05 + random() * 0.09
+            let amt = -0.025 + random() * 0.045
             for dx in -len...len {
                 let w = 1 - Float(abs(dx)) / Float(len)
                 for dy in -1...1 {
@@ -478,63 +523,61 @@ final class DustBag {
         topA = top.a
         topD = (top.front - top.back) / 2
         let h = bodyTop - bagBottom
-        // A little wider than the bag, and taller: room for the handles,
-        // and the channel drawn shut above them. Long straps that would make
-        // it absurdly tall come out of the gathered top instead.
-        // Laid flat, each panel spans the bag's front and half of each side,
-        // so the seams sit at the sides and the cloth slopes round them.
-        // Cut generously, as real ones are (about 45 cm for a 30 cm bag), and
-        // at least as tall as it is wide.
         let depth = (mid.front - mid.back) / 2
         seamY = bagBottom - 0.035
+        // Room for the handles and the gathered top above them; long straps
+        // that would make it absurdly tall come out of the gathers instead.
         let room = min(bagTop + 0.1, bodyTop + max(0.24, 0.66 * h)) - seamY
-        // Straight sides from the gathered top (a little over half the width)
-        // to the bottom corners, wide enough that the bag inside never pushes
-        // them out: the narrowest such pouch, plus room for the bag's depth.
-        halfWidth = (widest + ease) * 1.15 + depth * 0.5
+        channel = 0.06
+        ruffle = 0.035
+        // Cut generously, as real ones are: about as tall as it's wide, the
+        // sides falling straight to squared corners and rounding in through
+        // soft shoulders to the cinch. Wide enough that the bag inside never
+        // pushes the sides out, even up in the shoulders.
+        halfWidth = (widest + ease) * 1.12 + depth * 0.45
         for _ in 0..<3 {
-            let height = max(room, halfWidth * 2 * 0.95)
+            let height = max(room, halfWidth * 2.24)
+            let band = seamY + height - channel - ruffle
             var need = halfWidth
             for i in 0...bodyTopBin {
                 let y = profileY0 + profileStep * Float(i)
-                let t = (y - seamY) / height
-                need = max(need, (hugA[i] + ease + 0.03 + depth * 0.5) / (1 - 0.53 * t))
+                let share = 0.47 + 0.53 * Self.shoulder(y, band: band, height: height)
+                need = max(need, (hugA[i] + ease + 0.03 + depth * 0.45) / share)
             }
             halfWidth = need
         }
-        topY = seamY + max(room, halfWidth * 2 * 0.95)
-        channel = 0.045
-        // The sides run from the gathered top all the way down to the bottom
-        // corners: a tall trapezoid, pushed out wherever the bag is wider.
-        taperY = seamY
+        topY = seamY + max(room, halfWidth * 2.24)
         cordRadius = 0.0056
 
-        // Rows: even up the panels, then closer through the channel's gathers.
-        let panelRows = 46, channelRows = 8
-        rowY = (0...panelRows).map { seamY + (topY - channel - seamY) * Float($0) / Float(panelRows) }
+        // Rows: even up the panels, then closer through the gathered band.
+        let panelRows = 46, bandRows = 14
+        let band = topY - channel - ruffle
+        let below = band - seamY, above = topY - band
+        rowY = (0...panelRows).map { (i: Int) -> Float in seamY + below * Float(i) / Float(panelRows) }
         channelRow = rowY.count - 1
-        rowY += (1...channelRows).map { topY - channel + channel * Float($0) / Float(channelRows) }
+        rowY += (1...bandRows).map { (i: Int) -> Float in band + above * Float(i) / Float(bandRows) }
 
-        // Folds fanning down from the gathers: about six, unevenly spaced and
-        // of uneven depth, different on the back.
+        // Slack folds once the drawstring lets go: soft, uneven, mostly vertical.
         func folds(_ seed: Float) -> [Float] {
             (0...Self.columns).map { (c: Int) -> Float in
                 let t = Float(c) / Float(Self.columns)
                 let tau: Float = 2 * .pi
-                let wander: Float = 0.9 * sin(tau * 2 * t + seed)
-                let phase: Float = tau * 6 * t + wander + seed
-                let swell: Float = 0.5 + 0.5 * sin(tau * 1.3 * t + seed * 1.7)
-                let depth: Float = 0.45 + 0.55 * swell * swell
-                let ridge: Float = pow(0.5 + 0.5 * sin(phase), 1.6)
-                let edges: Float = smoothstep(0, 0.14, t) * (1 - smoothstep(0.86, 1, t))
-                return ridge * depth * edges
+                let phase: Float = tau * 4.5 * t + 1.7 * sin(tau * 1.3 * t + seed) + seed
+                let edges: Float = smoothstep(0, 0.1, t) * (1 - smoothstep(0.9, 1, t))
+                return (0.5 + 0.5 * sin(phase)) * edges
             }
         }
         foldFront = folds(0.4)
         foldBack = folds(2.3)
         shapes = [RowShape](repeating: RowShape(y: 0, w: 0, a: 0, d: 0, z: 0, dx: 0), count: rowY.count)
         rawA = [Float](repeating: 0, count: rowY.count)
-        rawD = rawA; rawZ = rawA; spanA = rawA; spanD = rawA
+        rawD = rawA; rawZ = rawA; spanA = rawA; spanD = rawA; blurD = rawA
+    }
+
+    /// 0 at the cinch … 1 once the sides are fully out: soft convex shoulders.
+    private static func shoulder(_ y: Float, band: Float, height: Float) -> Float {
+        let from = min(1, max(0, (band - y) / (0.36 * height)))
+        return 1 - pow(1 - from, 2.4)
     }
 
     /// The bag's cross-section at a height (bag space): half width and half
@@ -553,9 +596,8 @@ final class DustBag {
         let over = smoothstep(bagTop - 0.02, bagTop + 0.04, y)
         let top = hug(bodyTop - 0.01)
         let a = (topA + (max(handleX + ease, topA * 0.4) - topA) * s) * (1 - 0.7 * over)
-        // The cloth leans back as it rises over the handles (standing
-        // straight up it reads as a dark box), but always clears what's
-        // actually there at that height.
+        // The cloth leans back as it rises over the handles, but always
+        // clears what's actually there at that height.
         let reach = min(max(handleZ + ease, 0.02), topD) * 0.62
         let f = min(Float(handleReachD.count - 1), max(0, (y - profileY0) / profileStep))
         let i = min(handleReachD.count - 2, Int(f)), t = f - Float(i)
@@ -568,14 +610,13 @@ final class DustBag {
         return (a, d, (top.front + top.back) / 2)
     }
 
-    /// How far a panel stands off the seam plane at `x`: a straight, taut run
-    /// from the side seam up to where the bag holds it out, flat over the bag.
+    /// How far a panel stands off the seam plane at `x`: a run from the side
+    /// seam up to where the bag holds it out, flat over the bag, with a
+    /// generous round where it turns, so the bag is only suggested.
     private static func panelOffset(_ x: Float, w: Float, a: Float, d: Float) -> Float {
         let fromSeam = max(0, w - abs(x))
         let run = max(0.02, w - a)
-        // Rounded where it meets the bag, scaled to the depth so the two
-        // panels can never pass through each other where the cloth is flat.
-        return max(0, softMin(d, d * fromSeam / run, min(0.05, d * 0.6 + 1e-5)))
+        return max(0, softMin(d, d * fromSeam / run, min(0.14, d * 0.95 + 1e-5)))
     }
 
     private static func softMin(_ a: Float, _ b: Float, _ k: Float) -> Float {
@@ -590,6 +631,7 @@ final class DustBag {
         let panel = rows * cols
         pos = [SIMD3<Float>](repeating: .zero, count: panel * 2)
         nrm = pos
+        shade = [SIMD3<Float>](repeating: [1, 1, 1], count: panel * 2)
         var idx: [UInt32] = []
         idx.reserveCapacity((rows - 1) * seg * 12)
         for r in 0..<(rows - 1) {
@@ -608,7 +650,7 @@ final class DustBag {
         }
         let bounds = (SCNVector3(-halfWidth * 1.8 - 0.3, seamY - 1.4, midZ - 1),
                       SCNVector3(halfWidth * 1.8 + 0.3, topY + 0.3, midZ + 1))
-        clothMesh = DynamicMesh(count: pos.count, indices: idx, uv: uv, material: fabric, bounds: bounds)
+        clothMesh = DynamicMesh(count: pos.count, indices: idx, uv: uv, material: fabric, bounds: bounds, colored: true)
 
         // Topstitching along the bottom of the channel, front and back:
         // a dash every other column.
@@ -622,10 +664,12 @@ final class DustBag {
         }
         stitchMesh = DynamicMesh(count: stitchPos.count, indices: sidx, uv: nil, material: threadMaterial, bounds: bounds)
 
-        // Cords: two tubes, top corner to bottom corner.
+        // Cords: two tubes, top corner to bottom corner, and their shadows.
         let n = Self.cordSamples, m = Self.cordSides
         cordPos = [SIMD3<Float>](repeating: .zero, count: 2 * n * (m + 1))
         cordNrm = cordPos
+        cordSurface = [SIMD3<Float>](repeating: [0, 0, 1], count: n)
+        cordLift = [Float](repeating: 0, count: n)
         var cidx: [UInt32] = []
         var cuv: [SIMD2<Float>] = []
         let estimate = (topY - seamY) * 1.1
@@ -642,6 +686,23 @@ final class DustBag {
             }
         }
         cordMesh = DynamicMesh(count: cordPos.count, indices: cidx, uv: cuv, material: cordMaterial, bounds: bounds)
+        shadowPos = [SIMD3<Float>](repeating: .zero, count: 2 * n * 2)
+        shadowNrm = [SIMD3<Float>](repeating: [0, 0, 1], count: 2 * n * 2)
+        var hidx: [UInt32] = []
+        var huv: [SIMD2<Float>] = []
+        for side in 0..<2 {
+            let o = UInt32(side * n * 2)
+            for k in 0..<n {
+                huv += [[0, Float(k)], [1, Float(k)]]
+                if k < n - 1 {
+                    let a = o + UInt32(k * 2)
+                    hidx += [a, a + 1, a + 2, a + 1, a + 3, a + 2]
+                }
+            }
+        }
+        shadowMesh = DynamicMesh(count: shadowPos.count, indices: hidx, uv: huv, material: shadowMaterial, bounds: bounds)
+        shadowNode.renderingOrder = 5
+        shadowNode.castsShadow = false
 
         // The knots at the bottom corners.
         let pitch = cordRadius * 5.2
@@ -655,8 +716,7 @@ final class DustBag {
     // MARK: - Posing
 
     /// - u: 0 wrapped … 1 off. The drawstring loosens and the mouth opens,
-    ///   the pouch slips down off the bag, settles into a soft heap, and
-    ///   drops away.
+    ///   the pouch slips down off the bag, pooling under it, and drops away.
     /// - drape: sideways lag of the loose cloth; billow: its bounce.
     /// - cordAngles: the cords' swing, relative to the bag.
     func pose(_ u: Float, drape: Float, billow: Float, cordAngles: SIMD2<Float> = .zero) {
@@ -681,41 +741,46 @@ final class DustBag {
         let drop = smoothstep(0.84, 1, u)
         let height = topY - seamY
         let shift = slide * (height + 0.08)
-        // Drawn shut, the channel gathers to about half the width; loosened,
+        let band = topY - channel - ruffle
+        // Drawn shut, the band gathers to about half the width; loosened,
         // the mouth opens nearly full width and gapes front to back.
         let gathered = halfWidth * (0.47 + 0.48 * loosen)
-        let pleatDepth = 0.016 * (1 - 0.8 * loosen)
-        let foldDepth = 0.028 * (1 - 0.75 * loosen)
-        let mouth = 0.012 + 0.06 * loosen
+        let pleatDepth = 0.016 * (1 - 0.75 * loosen)
+        let foldDepth = 0.032 * (1 - 0.8 * loosen)
+        let mouth = 0.014 + 0.06 * loosen
         let seg = Self.columns
         let panel = rows * cols
         let fall = drop * drop * 0.55
+        // Folds fan from a point above the cinch out toward the lower corners.
+        let apexY = band + 0.3 * height
+        let spread = atan2(halfWidth, apexY - seamY)
 
-        // Where the bag holds the cloth out at each row. Cloth bridges dips
-        // and only falls away from a support so steeply: no lumps over
-        // hardware, no ridge at the shoulder, a taut slope from the handles
-        // up to the gathers.
+        // Where the bag holds the cloth out at each row, smoothed so the
+        // cloth only suggests it. Cloth bridges dips and falls away from each
+        // support in a soft curve.
         for r in 0..<rows {
             let b = bagSection(rowY[r] - shift)
             rawA[r] = b.a; rawD[r] = b.d; rawZ[r] = b.z
         }
+        for _ in 0..<8 {
+            for r in 0..<rows { blurD[r] = (rawD[max(0, r - 1)] + 2 * rawD[r] + rawD[min(rows - 1, r + 1)]) / 4 }
+            for r in 0..<rows { rawD[r] = blurD[r] }
+        }
         for r in 0..<rows {
             var a: Float = 0, d: Float = 0
             for j in 0..<rows {
-                // Falls away from each support in a smooth curve, not a cone,
-                // so there's no crease where it leaves the bag.
                 let gap = rowY[r] - rowY[j]
                 a = max(a, rawA[j] - gap * gap * 1.4)
-                d = max(d, rawD[j] - gap * gap * 2.2)
+                d = max(d, rawD[j] - gap * gap * 1.2)
             }
             // The bottom seam closes flat, with a soft sag above it.
             spanA[r] = a
             spanD[r] = d * pow(smoothstep(seamY, seamY + 0.05, rowY[r]), 0.6)
         }
         // Above whatever's inside, the cloth runs in one taut slope up to the
-        // gathered channel (no flat shelf, no sudden drop).
+        // gathered band.
         if let support = (0..<rows).last(where: { rawD[$0] > 0.01 }) {
-            let from = rowY[support], to = topY - channel
+            let from = rowY[support], to = band
             let depth = spanD[support], width = spanA[support]
             for r in (support + 1)..<rows where to > from {
                 let t = min(1, (rowY[r] - from) / (to - from))
@@ -728,53 +793,78 @@ final class DustBag {
             let yl = rowY[r]
             let v = (yl - seamY) / height
             let bag = (a: spanA[r], d: spanD[r], z: rawZ[r])
-            let toTop = min(1, max(0, (yl - taperY) / (topY - taperY)))
-            // Straight sides, bowing out just a touch with what's inside.
-            var w = halfWidth + (gathered - halfWidth) * toTop + halfWidth * 0.03 * sin(.pi * toTop)
+            let inBand = smoothstep(band - 0.004, band + 0.01, yl)
+            let inRuffle = smoothstep(topY - ruffle, topY - ruffle * 0.4, yl)
+            // Straight sides, soft shoulders up to the cinch, the frill
+            // flaring a little above it.
+            let sh = Self.shoulder(yl, band: band, height: height)
+            var w = (gathered + (halfWidth - gathered) * sh) * (1 + 0.1 * inRuffle * (1 - loosen))
             // Slipping off, the cloth doesn't fall away whole: what passes
-            // below the bag pools there, bunching into soft rolls, and the
-            // pile spreads a little wider and fuller as it grows.
+            // below the bag pools there in thick soft rolls.
             let below = max(0, floorY - (yl - shift))
             let pile = smoothstep(0, 0.06, below)
-            let y = (below > 0 ? floorY - below * (0.2 - 0.06 * settle) : yl - shift) - fall
-            w = max(w, bag.a + 0.025) * (1 + 0.14 * pile)
-            let inChannel = smoothstep(topY - channel - 0.004, topY - channel * 0.5, yl)
-            var d = max(bag.d * (1 - inChannel), 0.004 + inChannel * mouth)
-            d += pile * (0.035 + 0.05 * (0.5 + 0.5 * sin(below * 8 + 1.3)))
+            let y = (below > 0 ? floorY - below * (0.3 - 0.08 * settle) : yl - shift) - fall
+            w = max(w, bag.a + 0.025) * (1 + 0.08 * pile)
+            var d = max(bag.d * (1 - inBand), 0.004 + inBand * mouth)
+            d += inRuffle * 0.012 * (1 - 0.5 * loosen)
+            d += pile * (0.06 + 0.06 * (0.5 + 0.5 * sin(below * 5 + 1.3)))
             let held = smoothstep(0, 0.03, bag.d)
             let z = midZ + (bag.z - midZ) * smoothstep(0, 0.03, rawD[r])
             // Loose cloth (not held out by the bag) swings and bounces.
-            let free = (1 - held) * (1 - 0.5 * inChannel)
+            let free = (1 - held) * (1 - 0.5 * inBand)
             let dx = drape * 0.07 * free * (1 - 0.6 * v)
             d += billow * 0.012 * free
             shapes[r] = RowShape(y: y, w: w, a: bag.a, d: d, z: z, dx: dx)
-            // Folds fan down from just under the channel and fade lower down.
-            let fan = pow(smoothstep(taperY - 0.3, topY - channel, yl), 1.4) * (1 - inChannel)
+            // Long soft folds from the cinch, strongest just under it.
+            let fan = exp(-max(0, band - yl) / (0.5 * height)) * (1 - inBand) * (1 - pile)
+            let slack = loosen * (1 - pile) * 0.02
             for c in 0...seg {
                 let t = Float(c) / Float(seg)
-                let x = (-1 + 2 * t) * w
+                let edge = c == 0 || c == seg
+                // The side seams: a narrow turned edge standing just proud.
+                let x = (-1 + 2 * t) * w + (edge ? (t < 0.5 ? -0.008 : 0.008) : 0)
                 let off = Self.panelOffset(x, w: w, a: bag.a, d: d)
-                // Gathers: uneven in spacing and depth, as cloth bunched on a cord is.
-                let bunch: Float = 2 * .pi * 17 * t + 1.3 * sin(2 * .pi * 4.3 * t) + 0.7 * sin(2 * .pi * 7.1 * t)
+                // Gathers: uneven in spacing and depth, wandering up the band.
+                let bunch: Float = 2 * .pi * 14 * t + 1.3 * sin(2 * .pi * 4.3 * t) + 0.7 * sin(2 * .pi * 7.1 * t)
+                    + 0.4 * sin(yl * 40 + t * 9)
                 let swell: Float = 0.6 + 0.4 * sin(2 * .pi * 2.7 * t + 1)
-                let pleat = inChannel * pleatDepth * (0.5 + 0.5 * sin(bunch)) * swell
-                let ff = fan * foldDepth * foldFront[c]
-                let fb = fan * foldDepth * foldBack[c]
+                // Soft rounded gathers, not crisp pleats.
+                let gather: Float = 0.5 - 0.5 * cos(bunch)
+                let pleat = inBand * pleatDepth * gather * swell * (1 + 0.7 * inRuffle)
+                // Fold pattern by direction from the apex: about five soft folds.
+                let phi = atan2(x, apexY - yl) / spread
+                let frontFold: Float = 0.5 + 0.5 * sin(phi * .pi * 5.5 + 0.7 * sin(phi * 3.1 + 0.4) + 0.4)
+                let backFold: Float = 0.5 + 0.5 * sin(phi * .pi * 5.2 + 0.7 * sin(phi * 2.7 + 2.3) + 2.3)
+                let reach: Float = 0.6 + 0.4 * sin(phi * 2.3 + 1.1)
+                let ff = fan * foldDepth * frontFold * reach + slack * foldFront[c]
+                let fb = fan * foldDepth * backFold * reach + slack * foldBack[c]
                 var crumple = SIMD3<Float>.zero
+                var hollow: Float = 0
                 if pile > 0 {
-                    // Rolls that wander round the pile rather than stacking in rings.
+                    // Thick rounded rolls that wander round the pool.
                     let wander: Float = 2.4 * sin(2 * .pi * t * 1.3 + 0.5) + 1.2 * sin(2 * .pi * t * 3.1 + 2)
-                    let roll: Float = 0.5 + 0.5 * sin(below * 9 + wander)
-                    let lump: Float = 0.5 + 0.5 * sin(5 * t + 2 + below * 4)
-                    crumple = [0.025 * sin(below * 6 + 3 * t), 0.03 * sin(below * 9 + 4 * t + wander * 0.5),
-                               0.05 * roll * (0.4 + 0.6 * lump)]
+                    let roll: Float = 0.5 + 0.5 * sin(below * 6 + wander)
+                    let lump: Float = 0.5 + 0.5 * sin(4 * t + 2 + below * 3)
+                    crumple = [0.03 * sin(below * 4 + 3 * t), 0.04 * sin(below * 5 + 3 * t + wander * 0.5),
+                               0.07 * roll * roll * (0.4 + 0.6 * lump)]
                     crumple *= pile
+                    hollow = pile * (1 - roll) * 0.35
                 }
                 // The top edge isn't dead level: it rides up and down with the gathers.
-                let lift = r == rows - 1 ? pleat * 0.7 : 0
-                let px = x + dx + crumple.x, py = y + crumple.y + lift
+                let lift = r == rows - 1 ? pleat * 0.35 + 0.004 * sin(t * 11 + 1) * (1 - loosen) : 0
+                let seamLip: Float = r == 0 ? -0.008 : 0
+                let px = x + dx + crumple.x, py = y + crumple.y + lift + seamLip
                 pos[r * cols + c] = [px, py, z + off + pleat + ff + crumple.z]
                 pos[panel + r * cols + c] = [px, py, z - off - pleat * 0.9 - fb - crumple.z * 0.8]
+                // Soft occlusion: fold valleys, gathers, the pool's hollows,
+                // and a touch where the panels turn into the seams.
+                let toSeam = 1 - smoothstep(0, 0.05, w - abs(x))
+                let base: Float = 1 - 0.1 * toSeam - hollow - inBand * 0.2 * (1 - gather)
+                let valleyF = fan * (foldDepth / 0.032) * (1 - frontFold) * reach * 0.22
+                let valleyB = fan * (foldDepth / 0.032) * (1 - backFold) * reach * 0.22
+                let aF = max(0.55, base - valleyF), aB = max(0.55, base - valleyB)
+                shade[r * cols + c] = [aF, aF, aF]
+                shade[panel + r * cols + c] = [aB, aB, aB]
             }
         }
 
@@ -791,7 +881,7 @@ final class DustBag {
                 }
             }
         }
-        clothMesh?.show(pos, nrm, on: cloth)
+        clothMesh?.show(pos, nrm, colors: shade, on: cloth)
 
         // Channel topstitching: dashes just proud of the cloth.
         var i = 0
@@ -812,73 +902,72 @@ final class DustBag {
         stitchMesh?.show(stitchPos, stitchNrm, on: stitchNode)
     }
 
-    /// The front panel's surface depth at a point, from this frame's rows.
-    private func frontSurface(x: Float, y: Float) -> Float? {
-        guard let first = shapes.first, let lastRow = shapes.last, y >= first.y, y <= lastRow.y else { return nil }
-        var r = 0
-        while r < shapes.count - 2 && shapes[r + 1].y < y { r += 1 }
-        let s = shapes[r], n = shapes[r + 1]
-        let t = n.y > s.y ? min(1, max(0, (y - s.y) / (n.y - s.y))) : 0
-        let w = s.w + (n.w - s.w) * t, a = s.a + (n.a - s.a) * t, d = s.d + (n.d - s.d) * t
-        let z = s.z + (n.z - s.z) * t, dx = s.dx + (n.dx - s.dx) * t
-        guard abs(x - dx) < w else { return nil }
-        return z + Self.panelOffset(x - dx, w: w, a: a, d: d)
-    }
-
-    /// Each cord leaves the channel at a top corner and runs down the side
-    /// to the bottom corner, lying on the cloth where the side draws in,
-    /// slack and bowing out a little, with its knot just past the corner.
+    /// Each cord leaves the channel at a top corner and runs down the front
+    /// panel just inside the side seam, lying on the cloth, to the bottom
+    /// corner, where it's knotted. Smoothed so it never kinks, with a soft
+    /// shadow under it.
     private func layCords(_ u: Float, _ angles: SIMD2<Float>) {
-        let loosen = smoothstep(0, 0.25, u)
         let n = Self.cordSamples, m = Self.cordSides
         let r = cordRadius
-        let topRow = channelRow + (rows - 1 - channelRow) / 2
+        let topRow = channelRow + 4
         let seg = Self.columns
         for (side, s) in [Float(-1), 1].enumerated() {
-            let column = s < 0 ? 0 : seg
-            let start = pos[topRow * cols + column] + SIMD3(s * r * 0.8, 0, r * 0.9)
-            let end = pos[column] + SIMD3(s * r * 1.4, -r * 0.4, r * 1.1)
+            let edge = s < 0 ? 0 : seg
+            let inner = s < 0 ? 2 : seg - 2
             let swing = angles[side]
             for k in 0..<n {
                 let v = Float(k) / Float(n - 1)
-                // Down the side seam, pulled a little straighter than the
-                // seam itself (it's a cord under light tension).
                 let rowF = Float(topRow) * (1 - v)
                 let r0 = min(topRow, Int(rowF)), r1 = min(topRow, r0 + 1), f = rowF - Float(r0)
-                let seam = pos[r0 * cols + column] + (pos[r1 * cols + column] - pos[r0 * cols + column]) * f
-                let straight = start + (end - start) * v
-                // Where the cloth has pooled, the cord lies over the pile
-                // rather than tracing every crumple of the seam.
-                let pooled = smoothstep(0, 0.04, bagBottom - 0.05 - seam.y + 0.02)
-                var p = seam + (straight - seam) * (0.4 + 0.6 * pooled)
-                // Always just outside the edge, never inside the cloth.
-                let outside = seam.x + s * r * 1.4
-                if s * p.x < s * outside { p.x = outside }
-                p.z = max(p.z, seam.z + r * 0.7)
-                let bow = sin(.pi * v)
-                p.x += s * (0.004 + 0.02 * loosen) * bow + swing * 0.03 * bow
-                if let surface = frontSurface(x: p.x, y: p.y) { p.z = max(p.z, surface + r * 1.05) }
+                func at(_ c: Int) -> SIMD3<Float> { pos[r0 * cols + c] + (pos[r1 * cols + c] - pos[r0 * cols + c]) * f }
+                let normal = simd_normalize(nrm[r0 * cols + inner] + (nrm[r1 * cols + inner] - nrm[r0 * cols + inner]) * f)
+                let surface = at(edge) + (at(inner) - at(edge)) * 0.55
+                cordSurface[k] = normal
+                var p = surface + normal * r * 1.05
+                p.x += swing * 0.02 * sin(.pi * v)
                 cordPath[k] = p
+                cordLift[k] = p.z
             }
+            // Smooth out any kinks from crumples and gathers, keeping the ends.
+            for _ in 0..<8 {
+                var prev = cordPath[0]
+                for k in 1..<(n - 1) {
+                    let here = cordPath[k]
+                    cordPath[k] = here * 0.5 + (prev + cordPath[k + 1]) * 0.25
+                    prev = here
+                }
+            }
+            // …but never sink back into the cloth.
+            for k in 0..<n { cordPath[k].z = max(cordPath[k].z, cordLift[k] - r * 0.3) }
             // A tube along the path, with parallel-transported frames.
             let o = side * n * (m + 1)
-            var normal = SIMD3<Float>(0, 0, 1)
+            var frame = SIMD3<Float>(0, 0, 1)
             for k in 0..<n {
                 let a = cordPath[max(0, k - 1)], b = cordPath[min(n - 1, k + 1)]
                 let t = simd_length(b - a) > 1e-7 ? simd_normalize(b - a) : SIMD3<Float>(0, -1, 0)
-                normal = normal - t * simd_dot(normal, t)
-                normal = simd_length(normal) > 1e-6 ? simd_normalize(normal) : simd_normalize(simd_cross(t, [1, 0, 0]))
-                let binormal = simd_cross(t, normal)
+                frame = frame - t * simd_dot(frame, t)
+                frame = simd_length(frame) > 1e-6 ? simd_normalize(frame) : simd_normalize(simd_cross(t, [1, 0, 0]))
+                let binormal = simd_cross(t, frame)
                 for j in 0...m {
                     let phi = Float(j) / Float(m) * 2 * .pi
-                    let dir = normal * cos(phi) + binormal * sin(phi)
+                    let dir = frame * cos(phi) + binormal * sin(phi)
                     cordPos[o + k * (m + 1) + j] = cordPath[k] + dir * r
                     cordNrm[o + k * (m + 1) + j] = dir
                 }
+                // Its shadow: a soft strip on the cloth just under it.
+                let normal = cordSurface[k]
+                let across = simd_length(simd_cross(t, normal)) > 1e-6 ? simd_normalize(simd_cross(t, normal)) : SIMD3<Float>(1, 0, 0)
+                let centre = cordPath[k] - normal * (r * 0.95) + SIMD3(0, -r * 0.6, 0)
+                let h = side * n * 2 + k * 2
+                shadowPos[h] = centre - across * r * 2.8
+                shadowPos[h + 1] = centre + across * r * 2.8
+                shadowNrm[h] = normal
+                shadowNrm[h + 1] = normal
             }
-            knots[side].simdPosition = cordPath[n - 1]
+            knots[side].simdPosition = cordPath[n - 1] + SIMD3(s * r * 0.6, -r * 0.4, 0)
         }
         cordMesh?.show(cordPos, cordNrm, on: cordNode)
+        shadowMesh?.show(shadowPos, shadowNrm, on: shadowNode)
     }
 
     private func knotGeometry(radius: Float, pitch: Float, mirrored: Bool) -> SCNGeometry {
@@ -1035,10 +1124,10 @@ final class DustBag {
 
 }
 
-/// A mesh whose vertices change every frame: positions and normals are
-/// written straight into GPU buffers that are made once and reused, in a
-/// ring of three so the GPU is never reading the set being written.
-/// Indices and texture coordinates never change.
+/// A mesh whose vertices change every frame: positions, normals and
+/// (optionally) colours are written straight into GPU buffers that are made
+/// once and reused, in a ring of three so the GPU is never reading the set
+/// being written. Indices and texture coordinates never change.
 @MainActor
 private final class DynamicMesh {
     private static let device = MTLCreateSystemDefaultDevice()
@@ -1046,15 +1135,15 @@ private final class DynamicMesh {
     private let element: SCNGeometryElement
     private let uv: SCNGeometrySource?
     private let material: SCNMaterial
-    private let bounds: (min: SCNVector3, max: SCNVector3)
-    private var sets: [(geometry: SCNGeometry, pos: MTLBuffer, nrm: MTLBuffer)] = []
+    private let colored: Bool
+    private var sets: [(geometry: SCNGeometry, pos: MTLBuffer, nrm: MTLBuffer, col: MTLBuffer?)] = []
     private var next = 0
 
     init(count: Int, indices: [UInt32], uv: [SIMD2<Float>]?, material: SCNMaterial,
-         bounds: (min: SCNVector3, max: SCNVector3)) {
+         bounds: (min: SCNVector3, max: SCNVector3), colored: Bool = false) {
         self.count = count
         self.material = material
-        self.bounds = bounds
+        self.colored = colored
         element = SCNGeometryElement(indices: indices, primitiveType: .triangles)
         self.uv = uv.map { uv in
             SCNGeometrySource(data: uv.withUnsafeBytes { Data($0) }, semantic: .texcoord, vectorCount: uv.count,
@@ -1069,34 +1158,44 @@ private final class DynamicMesh {
                 sets.removeAll()
                 return
             }
-            let sources = [
+            var sources = [
                 SCNGeometrySource(buffer: p, vertexFormat: .float3, semantic: .vertex, vertexCount: count,
                                   dataOffset: 0, dataStride: stride),
                 SCNGeometrySource(buffer: n, vertexFormat: .float3, semantic: .normal, vertexCount: count,
                                   dataOffset: 0, dataStride: stride),
-            ] + (self.uv.map { [$0] } ?? [])
+            ]
+            var c: MTLBuffer?
+            if colored {
+                guard let buffer = device.makeBuffer(length: count * stride, options: .storageModeShared) else {
+                    sets.removeAll()
+                    return
+                }
+                c = buffer
+                sources.append(SCNGeometrySource(buffer: buffer, vertexFormat: .float3, semantic: .color,
+                                                 vertexCount: count, dataOffset: 0, dataStride: stride))
+            }
+            sources += self.uv.map { [$0] } ?? []
             let geometry = SCNGeometry(sources: sources, elements: [element])
             geometry.materials = [material]
             // The GPU buffers aren't readable for bounds; give a box that
             // covers everywhere the cloth goes.
             geometry.boundingBox = bounds
-            sets.append((geometry, p, n))
+            sets.append((geometry, p, n, c))
         }
     }
 
-    /// Shows these positions and normals on `node`.
-    func show(_ pos: [SIMD3<Float>], _ nrm: [SIMD3<Float>], on node: SCNNode) {
+    /// Shows these positions, normals and colours on `node`.
+    func show(_ pos: [SIMD3<Float>], _ nrm: [SIMD3<Float>], colors: [SIMD3<Float>]? = nil, on node: SCNNode) {
         guard !sets.isEmpty else {
             // No Metal device to share buffers with: plain data geometry.
-            let stride = MemoryLayout<SIMD3<Float>>.stride
-            let sources = [
-                SCNGeometrySource(data: pos.withUnsafeBytes { Data($0) }, semantic: .vertex, vectorCount: count,
+            func source(_ v: [SIMD3<Float>], _ semantic: SCNGeometrySource.Semantic) -> SCNGeometrySource {
+                SCNGeometrySource(data: v.withUnsafeBytes { Data($0) }, semantic: semantic, vectorCount: count,
                                   usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4,
-                                  dataOffset: 0, dataStride: stride),
-                SCNGeometrySource(data: nrm.withUnsafeBytes { Data($0) }, semantic: .normal, vectorCount: count,
-                                  usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4,
-                                  dataOffset: 0, dataStride: stride),
-            ] + (uv.map { [$0] } ?? [])
+                                  dataOffset: 0, dataStride: MemoryLayout<SIMD3<Float>>.stride)
+            }
+            var sources = [source(pos, .vertex), source(nrm, .normal)]
+            if colored, let colors { sources.append(source(colors, .color)) }
+            sources += uv.map { [$0] } ?? []
             let geometry = SCNGeometry(sources: sources, elements: [element])
             geometry.materials = [material]
             node.geometry = geometry
@@ -1106,6 +1205,9 @@ private final class DynamicMesh {
         next = (next + 1) % sets.count
         pos.withUnsafeBytes { set.pos.contents().copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
         nrm.withUnsafeBytes { set.nrm.contents().copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
+        if let col = set.col, let colors {
+            colors.withUnsafeBytes { col.contents().copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
+        }
         node.geometry = set.geometry
     }
 }
