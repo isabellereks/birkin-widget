@@ -136,7 +136,9 @@ final class DustBag {
         // silhouette and soften the falloff, instead of a specular streak.
         fabric.shaderModifiers = [.fragment: """
             float nv = saturate(abs(dot(normalize(_surface.normal), normalize(_surface.view))));
-            float rim = pow(1.0 - nv, 2.6);
+            // Only on cloth turned away from the camera at the sides; tops seen
+            // edge-on are just lit cotton, not a bright rim.
+            float rim = pow(1.0 - nv, 2.6) * (1.0 - saturate(abs(normalize(_surface.normal).y) * 1.4));
             _output.color.rgb = _output.color.rgb * (0.96 + 0.2 * rim) + float3(0.016, 0.014, 0.011) * rim;
             """]
 
@@ -541,10 +543,9 @@ final class DustBag {
             (0...seg).filter { (boxy[$0].y > 0) == front }
                 .min { abs(boxy[$0].x * body.a - x) < abs(boxy[$1].x * body.a - x) } ?? 0
         }
-        // Folded in thirds across: two pressed creases down the front and back,
-        // a little off-square as real folding is.
-        let vertical = [column(x: -body.a * 0.3, front: true), column(x: body.a * 0.36, front: true),
-                        column(x: -body.a * 0.34, front: false), column(x: body.a * 0.31, front: false)]
+        // Folded in half across and once down: one pressed crease down the
+        // front and back, a little off-centre as real folding is.
+        let vertical = [column(x: body.a * 0.12, front: true), column(x: -body.a * 0.09, front: false)]
         let seams = [0, seg / 2, seg]
         let rowGap = (bodyTopY - bodyStartY) / 30
         for r in 0..<rows {
@@ -565,11 +566,15 @@ final class DustBag {
                 // as a narrow ridge all the way up.
                 var k: Float = 0
                 let onBody = smoothstep(bodyStartY, bodyStartY + 0.06, y) * (1 - smoothstep(bodyTopY - 0.05, bodyTopY, y))
+                // Pressed folds come and go along their length; a quilting
+                // line wouldn't, so they never read as one.
                 let across = max(0, 1 - abs(y - creaseY) / (rowGap * 1.3))
-                k = max(k, across * across * onBody * (0.8 + 0.2 * sin(theta * 3 + 0.5)))
-                for v in vertical {
+                let fadeAcross = smoothstep(-0.2, 1, sin(theta * 2 + 1.2) * 0.6 + sin(theta * 5 + 0.3) * 0.4)
+                k = max(k, across * across * onBody * fadeAcross)
+                for (n, v) in vertical.enumerated() {
                     let dc = Float(abs(c - v))
-                    if dc < 2.5 { k = max(k, pow(1 - dc / 2.5, 2) * onBody * 0.85) }
+                    let fadeDown = smoothstep(-0.3, 1, sin(y * 11 + Float(n) * 2.1) * 0.7 + 0.3)
+                    if dc < 2.5 { k = max(k, pow(1 - dc / 2.5, 2) * onBody * 0.75 * fadeDown) }
                 }
                 var seam: Float = 0
                 for v in seams where abs(c - v) <= 1 {
@@ -650,17 +655,19 @@ final class DustBag {
 
     private func shape(_ u: Float, drape: Float, billow: Float) {
         let loosen = smoothstep(0, 0.28, u)
-        let slide = smoothstep(0.08, 0.8, u)
-        let fall = smoothstep(0.6, 1, u)
+        let slide = smoothstep(0.08, 0.72, u)
+        // Once off the bag it settles into a loose heap, rests a moment, then drops away.
+        let heap = smoothstep(0.42, 0.74, u)
+        let drop = smoothstep(0.84, 1, u)
         let rows = wrapped.count
         // It slips down off the bag: the mouth slides past the bottom while
         // the base, hanging below, only sinks a little, so the cotton
-        // slumps into soft folds in between. Then it drops away.
+        // slumps into soft folds in between.
         let top = wrapped[rows - 1].y
         let span = top - bottom
         let shift = slide * (span + 0.1)
-        let sackBottom = bottom - 0.26 * (1 - exp(-shift / 0.26)) - fall * fall * 0.2
-        let mouth = top - shift - fall * fall * 0.2
+        let sackBottom = bottom - 0.26 * (1 - exp(-shift / 0.26))
+        let mouth = top - shift
         let slump = 1 - (mouth - sackBottom) / span
         let seg = Self.segments
 
@@ -730,8 +737,14 @@ final class DustBag {
                 if r == rows - 1 { topOutward[c] = outward }
             }
         }
+        if heap > 0 { settleIntoHeap(heap, floor: sackBottom) }
         // Bottom centre.
         for c in 0...seg { pos[c].x = 0; pos[c].z = wrapped[0].z }
+        // Dropping away: falls out of the bottom of the window.
+        if drop > 0 {
+            let dy = drop * drop * 0.55
+            for r in 0..<rows { for c in 0...seg { pos[r * cols + c].y -= dy } }
+        }
         // Rolled hem: the frill's edge turns over and comes back down inside,
         // so the top shows the double thickness of good cotton.
         let hem: Float = 0.011
@@ -770,6 +783,61 @@ final class DustBag {
         let geometry = SCNGeometry(sources: [vertices, normals] + (texcoords.map { [$0] } ?? []), elements: elements)
         geometry.materials = [fabric]
         cloth.geometry = geometry
+    }
+
+    /// Off the bag, the cotton settles under it in a soft, uneven heap: the
+    /// walls crumple down over the base in a couple of loose folds that
+    /// wander round it, higher on one side than the other, and the mouth
+    /// falls in across the top with its gathers. Blends the slumped shape
+    /// already in `pos` toward that by `t`.
+    private func settleIntoHeap(_ t: Float, floor: Float) {
+        let seg = Self.segments
+        let rows = wrapped.count
+        let base = wrapped[Self.baseRows]
+        let a0 = base.a * 0.96, b0 = base.b * 0.96, z0 = base.z
+        let wallStart = arc[Self.baseRows], wallLength = max(1e-4, arc[rows - 1] - wallStart)
+        let height: Float = 0.2
+        for r in 0..<rows {
+            let s = r < Self.baseRows ? 0 : (arc[r] - wallStart) / wallLength
+            for c in 0...seg {
+                let theta = Float(c) / Float(seg) * 2 * .pi
+                // Uneven all round: higher where more cloth slumped, lower elsewhere.
+                let lobe = 0.72 + 0.2 * sin(2 * theta + 0.7) + 0.12 * sin(3 * theta + 2.1) + 0.06 * sin(5 * theta + 0.4)
+                // The loose folds drift up and down round the heap so they never close into rings.
+                let phase = 2.6 * sin(theta + 0.3) + 1.4 * sin(2 * theta + 1.9) + 0.6 * sin(4 * theta + 0.8)
+                var y: Float, spread: Float
+                if r < Self.baseRows {
+                    y = floor
+                    spread = 0
+                } else {
+                    let rise = min(1, s * 1.5)
+                    // The mouth lies a little lower than the folds it fell over.
+                    y = floor + height * lobe * sin(rise * .pi / 2) * (0.85 + 0.15 * sin(s * 9 + phase))
+                        - 0.05 * lobe * smoothstep(0.75, 1, s)
+                    // Out over the base edge in a soft bulge, two loose folds in
+                    // it, and the mouth falling in across the top, nearly
+                    // closing over the middle.
+                    let bulge = 0.07 * pow(sin(.pi * min(1, s * 1.4)), 0.7)
+                    let folds = 0.04 * sin(2 * .pi * 1.6 * s + phase) * sin(.pi * s) * lobe
+                    let inward = min(a0, b0) * 0.8 * smoothstep(0.55, 1, s)
+                    spread = bulge + folds - inward
+                }
+                let i = r * cols + c
+                let round: Float = 0.35
+                let unit = boxy[c] + (circle[c] - boxy[c]) * round
+                let ringA = r < Self.baseRows ? wrapped[r].a * 0.96 : max(0.02, a0 + spread)
+                let ringB = r < Self.baseRows ? wrapped[r].b * 0.96 : max(0.02, b0 + spread)
+                let outward = simd_normalize(SIMD2(unit.x / max(ringA, 1e-4), unit.y / max(ringB, 1e-4)))
+                // Gathers: soft over the heap, bunched where the mouth falls in.
+                let pleat = (0.008 + 0.022 * smoothstep(0.6, 1, s)) * (0.5 + 0.5 * gather[i]) * (r < Self.baseRows ? 0 : 1)
+                let q = SIMD2(unit.x * ringA, unit.y * ringB + z0) + outward * pleat
+                let target = SIMD3(q.x, y + pleat * 0.6, q.y)
+                pos[i] += (target - pos[i]) * t
+                if r == rows - 1 {
+                    topOutward[c] += (outward - topOutward[c]) * t
+                }
+            }
+        }
     }
 
     /// Running stitches along the given rings: short thread dashes lying

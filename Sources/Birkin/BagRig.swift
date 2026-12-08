@@ -1470,7 +1470,8 @@ final class BagRig {
         guard let dustBag else { return }
         dustBag.node.isHidden = u > 0.995
         guard u <= 0.995 else { return }
-        dustBag.node.opacity = CGFloat(1 - smoothstep(0.58, 0.9, u))
+        // Solid cotton the whole way; it only fades as it drops out of view.
+        dustBag.node.opacity = CGFloat(1 - smoothstep(0.9, 0.99, u))
         dustBag.pose(u, drape: drape, billow: billow, cordAngles: cordAngles - roll)
     }
 
