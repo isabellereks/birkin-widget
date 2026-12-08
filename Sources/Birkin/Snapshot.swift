@@ -28,6 +28,36 @@ enum Snapshot {
             exit(0)
         }
 
+        // BIRKIN_STUDIO=<dir> renders just the settings card, open, for the
+        // first bag and for a duplicate, in light and dark.
+        if let dir = ProcessInfo.processInfo.environment["BIRKIN_STUDIO"] {
+            let out = URL(fileURLWithPath: dir)
+            try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+            let copy = BagModel(duplicating: model, id: "00000000-0000-0000-0000-00000000D0D0")
+            for (label, bag) in [("first", model), ("duplicate", copy)] {
+                for dark in [false, true] {
+                    // AppKit draws the real switches and sliders; the glass
+                    // blur needs a live window, so it shows as a plain card.
+                    let host = NSHostingView(rootView: StudioView(model: bag, floating: true, expanded: true))
+                    host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                    host.frame = NSRect(origin: .zero, size: host.fittingSize)
+                    let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+                    window.contentView = host
+                    host.layoutSubtreeIfNeeded()
+                    if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                        host.cacheDisplay(in: host.bounds, to: rep)
+                        let image = NSImage(size: host.bounds.size)
+                        image.addRepresentation(rep)
+                        write(image, to: out.appendingPathComponent("studio-\(label)-\(dark ? "dark" : "light").png"),
+                              background: dark ? NSColor(white: 0.2, alpha: 1) : NSColor(white: 0.85, alpha: 1))
+                    }
+                }
+            }
+            copy.store.removeIfEmpty()
+            copy.forgetSettings()
+            exit(0)
+        }
+
         // BIRKIN_BENCH_CHARMS=1 times each keychain's first (cold) and later builds.
         if ProcessInfo.processInfo.environment["BIRKIN_BENCH_CHARMS"] != nil {
             let metal = SCNMaterial(), fur = SCNMaterial()

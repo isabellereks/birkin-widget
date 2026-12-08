@@ -46,6 +46,10 @@ final class BagStore {
               ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).allSatisfy({ $0.hasPrefix(".") })
         else { return }
         try? fm.removeItem(at: home)
+        let bags = home.deletingLastPathComponent()
+        if ((try? fm.contentsOfDirectory(atPath: bags.path)) ?? []).allSatisfy({ $0.hasPrefix(".") }) {
+            try? fm.removeItem(at: bags)
+        }
     }
 
     func url(for item: BagItem) -> URL {
