@@ -152,10 +152,10 @@ final class DustBag {
         threadMaterial.metalness.contents = NSNumber(value: 0)
         threadMaterial.isDoubleSided = true
 
-        // Cord: plain cotton a few shades deeper than the cloth, fully matte,
-        // with the fine fibres of each ply running against its twist.
+        // Cord: soft white cotton, fully matte, with the fine fibres of each
+        // ply running against its twist.
         cordMaterial.lightingModel = .physicallyBased
-        cordMaterial.diffuse.contents = NSColor(srgbRed: 0.56, green: 0.47, blue: 0.37, alpha: 1)
+        cordMaterial.diffuse.contents = NSColor(srgbRed: 0.7, green: 0.7, blue: 0.68, alpha: 1)
         cordMaterial.roughness.contents = NSNumber(value: 0.95)
         cordMaterial.metalness.contents = NSNumber(value: 0)
         cordMaterial.normal.contents = Self.fibres()
@@ -163,7 +163,7 @@ final class DustBag {
         cordMaterial.normal.wrapS = .repeat
         cordMaterial.normal.wrapT = .repeat
         cordMaterial.normal.mipFilter = .linear
-        cordMaterial.shaderModifiers = fabric.shaderModifiers
+        // No edge brightening: a slim cord is nearly all edge and would glow.
 
         holeMaterial.lightingModel = .constant
         holeMaterial.diffuse.contents = NSColor(srgbRed: 0.22, green: 0.18, blue: 0.14, alpha: 1)
@@ -642,13 +642,13 @@ final class DustBag {
         nrm = pos
     }
 
-    /// The drawstring: a thick round cotton cord, three plies twisted
-    /// together, a shade deeper than the cloth. Each end leaves the casing
+    /// The drawstring: a slim round cotton cord, three plies twisted
+    /// together, in soft white. Each end leaves the casing
     /// through a small hand-stitched eyelet and finishes in a tight overhand
     /// knot with a short, cleanly cut tail.
     private func buildCords() {
-        // About 6 mm across on a 30 cm bag.
-        let radius = 0.0098 * cordLength / 0.26
+        // About 3.5 mm across on a 30 cm bag.
+        let radius = 0.0058 * cordLength / 0.26
         cordRadius = radius
         let half = cordLength / 2
         // Twist: one full turn of the plies every ~2.6 cord diameters.
