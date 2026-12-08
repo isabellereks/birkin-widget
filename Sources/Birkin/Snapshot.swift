@@ -12,6 +12,8 @@ enum Snapshot {
         if ProcessInfo.processInfo.environment["BIRKIN_BENCH"] != nil {
             let rig = BagRig()
             rig.apply(leather: Leather.all[0], texture: .togo, hardware: .gold)
+            // BIRKIN_CHARM=<id> times it with a keychain hanging on.
+            if let id = ProcessInfo.processInfo.environment["BIRKIN_CHARM"] { rig.setCharm(Charm.with(id: id)) }
             let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
             renderer.scene = rig.scene
             renderer.pointOfView = rig.camera
