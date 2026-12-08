@@ -127,7 +127,9 @@ enum Snapshot {
                     let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
                     renderer.scene = rig.scene
                     renderer.pointOfView = rig.camera
-                    let image = renderer.snapshot(atTime: 0, with: CGSize(width: 800, height: 760), antialiasingMode: .multisampling4X)
+                    // BIRKIN_SNAPSHOT_SCALE=3 renders larger, for close-ups of the cord and stitching.
+                    let k = CGFloat(Double(env["BIRKIN_SNAPSHOT_SCALE"] ?? "") ?? 1)
+                    let image = renderer.snapshot(atTime: 0, with: CGSize(width: 800 * k, height: 760 * k), antialiasingMode: .multisampling4X)
                     write(image, to: out.appendingPathComponent("\(style.rawValue)-dust-\(Int(u * 100)).png"), background: .white)
                 }
                 return true

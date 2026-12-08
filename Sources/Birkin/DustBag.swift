@@ -16,8 +16,11 @@ final class DustBag {
     private let cloth = SCNNode()
     private let fabric = SCNMaterial()
     private let cordMaterial = SCNMaterial()
-    private let tipMaterial = SCNMaterial()
+    private let holeMaterial = SCNMaterial()
     private let threadMaterial = SCNMaterial()
+    private let cordGroup = SCNNode()
+    private var eyelets: [SCNNode] = []
+    private var cordRadius: Float = 0.01
     private let stitches = SCNNode()
 
     /// One ring of the loft: half width, half depth, centre depth, roundness
@@ -149,20 +152,53 @@ final class DustBag {
         threadMaterial.metalness.contents = NSNumber(value: 0)
         threadMaterial.isDoubleSided = true
 
-        // Cord a shade deeper, tipped in matte tan leather.
+        // Cord: plain cotton a few shades deeper than the cloth, fully matte,
+        // with the fine fibres of each ply running against its twist.
         cordMaterial.lightingModel = .physicallyBased
-        cordMaterial.diffuse.contents = NSColor(srgbRed: 0.76, green: 0.7, blue: 0.61, alpha: 1)
-        cordMaterial.roughness.contents = NSNumber(value: 0.96)
+        cordMaterial.diffuse.contents = NSColor(srgbRed: 0.56, green: 0.47, blue: 0.37, alpha: 1)
+        cordMaterial.roughness.contents = NSNumber(value: 0.95)
         cordMaterial.metalness.contents = NSNumber(value: 0)
-        cordMaterial.normal.contents = Textures.fabric("cotton")?.normal ?? Textures.cotton()
-        cordMaterial.normal.intensity = 0.6
-        cordMaterial.normal.contentsTransform = SCNMatrix4Rotate(SCNMatrix4MakeScale(3, 3, 1), 0.6, 0, 0, 1)
+        cordMaterial.normal.contents = Self.fibres()
+        cordMaterial.normal.intensity = 0.8
         cordMaterial.normal.wrapS = .repeat
         cordMaterial.normal.wrapT = .repeat
-        tipMaterial.lightingModel = .physicallyBased
-        tipMaterial.diffuse.contents = NSColor(srgbRed: 0.72, green: 0.6, blue: 0.47, alpha: 1)
-        tipMaterial.roughness.contents = NSNumber(value: 0.6)
-        tipMaterial.metalness.contents = NSNumber(value: 0)
+        cordMaterial.normal.mipFilter = .linear
+        cordMaterial.shaderModifiers = fabric.shaderModifiers
+
+        holeMaterial.lightingModel = .constant
+        holeMaterial.diffuse.contents = NSColor(srgbRed: 0.22, green: 0.18, blue: 0.14, alpha: 1)
+    }
+
+    private static var fibresCache: CGImage?
+
+    /// Tangent-space normals for fibres lying diagonally across a ply.
+    /// Tiled per cord: u goes twice round, v along one circumference.
+    private static func fibres() -> CGImage? {
+        if let fibresCache { return fibresCache }
+        let size = 128
+        var px = [UInt8](repeating: 255, count: size * size * 4)
+        for y in 0..<size {
+            for x in 0..<size {
+                let u = Float(x) / Float(size), v = Float(y) / Float(size)
+                // Fine diagonal fibres plus a slower irregularity.
+                let phase = (u * 9 + v * 14) * 2 * .pi
+                let wobble = 0.6 * sin((u * 3 - v * 5) * 2 * .pi)
+                let slope = cos(phase + wobble) * 0.55
+                let nx = slope * 0.55, ny = slope * 0.85
+                let nz = (1 - nx * nx - ny * ny).squareRoot()
+                let i = (y * size + x) * 4
+                px[i] = UInt8((nx * 0.5 + 0.5) * 255)
+                px[i + 1] = UInt8((ny * 0.5 + 0.5) * 255)
+                px[i + 2] = UInt8((nz * 0.5 + 0.5) * 255)
+            }
+        }
+        guard let space = CGColorSpace(name: CGColorSpace.linearSRGB),
+              let provider = CGDataProvider(data: Data(px) as CFData) else { return nil }
+        let image = CGImage(width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: size * 4,
+                            space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                            provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        fibresCache = image
+        return image
     }
 
     private static var unbleachedCache: CGImage?
@@ -606,35 +642,237 @@ final class DustBag {
         nrm = pos
     }
 
+    /// The drawstring: a thick round cotton cord, three plies twisted
+    /// together, a shade deeper than the cloth. Each end leaves the casing
+    /// through a small hand-stitched eyelet and finishes in a tight overhand
+    /// knot with a short, cleanly cut tail.
     private func buildCords() {
-        // A proper braided cotton cord, about 3.5 mm.
-        let radius = 0.0115 * cordLength / 0.26
+        // About 6 mm across on a 30 cm bag.
+        let radius = 0.0098 * cordLength / 0.26
+        cordRadius = radius
+        let half = cordLength / 2
+        // Twist: one full turn of the plies every ~2.6 cord diameters.
+        let pitch = radius * 5.2
+        let upperGeometry = Self.cordGeometry(Self.straight(half), radius: radius, pitch: pitch, phase: 0,
+                                              ends: (true, true), material: cordMaterial)
+        let lowerGeometry = Self.cordGeometry(Self.straight(half), radius: radius, pitch: pitch,
+                                              phase: half, ends: (true, false), material: cordMaterial)
         for side: Float in [-1, 1] {
             let pivot = SCNNode()
-            let upper = SCNNode(geometry: capsule(radius, cordLength * 0.55, cordMaterial))
-            upper.simdPosition = [0, -cordLength * 0.275, 0]
-            pivot.addChildNode(upper)
+            pivot.addChildNode(SCNNode(geometry: upperGeometry))
             let knee = SCNNode()
-            knee.simdPosition = [0, -cordLength * 0.5, 0]
+            knee.simdPosition = [0, -half, 0]
             pivot.addChildNode(knee)
-            let lower = SCNNode(geometry: capsule(radius, cordLength * 0.55, cordMaterial))
-            lower.simdPosition = [0, -cordLength * 0.25, 0]
-            knee.addChildNode(lower)
-            // Finished ends: a slim leather tip over the cord.
-            let tip = SCNNode(geometry: capsule(radius * 1.7, cordLength * 0.2, tipMaterial))
-            tip.simdPosition = [0, -cordLength * 0.5, 0]
-            knee.addChildNode(tip)
-            node.addChildNode(pivot)
+            knee.addChildNode(SCNNode(geometry: lowerGeometry))
+            let knot = SCNNode(geometry: knotGeometry(radius: radius, pitch: pitch, mirrored: side > 0))
+            knot.simdPosition = [0, -half, 0]
+            knee.addChildNode(knot)
+            cordGroup.addChildNode(pivot)
             cords.append((pivot, knee, side))
+
+            let eyelet = eyeletNode(radius: radius)
+            cordGroup.addChildNode(eyelet)
+            eyelets.append(eyelet)
         }
+        node.addChildNode(cordGroup)
     }
 
-    private func capsule(_ r: Float, _ h: Float, _ m: SCNMaterial) -> SCNGeometry {
-        let g = SCNCapsule(capRadius: CGFloat(r), height: CGFloat(h))
-        g.radialSegmentCount = 16
-        g.heightSegmentCount = 1
-        g.capSegmentCount = 6
-        g.materials = [m]
+    /// A straight run of cord hanging down from the origin.
+    private static func straight(_ length: Float) -> [SIMD3<Float>] {
+        let n = max(2, Int(length / 0.004))
+        return (0...n).map { [0, -length * Float($0) / Float(n), 0] }
+    }
+
+    /// The overhand knot (a pulled-tight trefoil) and the short tail below it.
+    private func knotGeometry(radius: Float, pitch: Float, mirrored: Bool) -> SCNGeometry {
+        // Trefoil, pulled tight: the strands crowd into one firm lump about
+        // three cord widths across, the wraps showing only as grooves.
+        let k = radius * 0.6
+        let flip: Float = mirrored ? -1 : 1
+        let centre = SIMD3<Float>(0, -radius * 1.7, 0)
+        // Seen at an angle, as a knot hangs, not face-on like a pretzel.
+        let tilt = simd_quatf(angle: 0.95, axis: [1, 0, 0]) * simd_quatf(angle: 0.45 * flip, axis: [0, 1, 0])
+        let loop: [SIMD3<Float>] = (0...180).map { i in
+            let t = Float(i) / 180 * 2 * .pi
+            let x = sin(t) + 2 * sin(2 * t), y = cos(t) - 2 * cos(2 * t), z = -sin(3 * t)
+            return centre + tilt.act(SIMD3(x * flip * k, y * k * 0.9, z * k * 1.3))
+        }
+        // The tail: out of the bottom of the knot, about 1.2 cm, cut square.
+        let tailStart = centre + SIMD3<Float>(0, -radius * 0.9, 0)
+        let tailLength = radius * 3.6
+        let tail: [SIMD3<Float>] = (0...12).map { i in
+            let t = Float(i) / 12
+            return tailStart + SIMD3(0.12 * radius * sin(t * 2), -tailLength * t, 0)
+        }
+        let a = Self.tubeMesh(loop, radius: radius * 0.97, pitch: pitch, phase: 0.7, closed: true, ends: (false, false), flare: false)
+        let b = Self.tubeMesh(tail, radius: radius, pitch: pitch, phase: 2.1, closed: false, ends: (true, true), flare: true)
+        return Self.geometry(merging: [a, b], material: cordMaterial)
+    }
+
+    /// A small hand-stitched eyelet: a ring of tight radial buttonhole
+    /// stitches round a dark opening, lying in the local XY plane (+Z out).
+    private func eyeletNode(radius: Float) -> SCNNode {
+        var v: [SIMD3<Float>] = [], n: [SIMD3<Float>] = [], idx: [UInt32] = []
+        let inner = radius * 1.15, outer = radius * 1.95
+        let count = 30
+        for i in 0..<count {
+            let a = Float(i) / Float(count) * 2 * .pi
+            let dir = SIMD2(cos(a), sin(a)), side = SIMD2(-sin(a), cos(a)) * 0.0011
+            let base = UInt32(v.count)
+            // Slightly domed: stitches stand up off the cloth at the inner edge.
+            for (r, z) in [(inner, Float(0.0016)), (outer, Float(0.0004))] {
+                let p = dir * r
+                v += [[p.x - side.x, p.y - side.y, z], [p.x + side.x, p.y + side.y, z]]
+                n += [[dir.x * 0.3, dir.y * 0.3, 1], [dir.x * 0.3, dir.y * 0.3, 1]]
+            }
+            idx += [base, base + 2, base + 1, base + 1, base + 2, base + 3]
+        }
+        let thread = Self.geometry(v: v, n: n, uv: nil, idx: idx, material: threadMaterial)
+        // The opening itself, in shadow.
+        var hv: [SIMD3<Float>] = [[0, 0, 0.0002]], hn: [SIMD3<Float>] = [[0, 0, 1]], hidx: [UInt32] = []
+        for i in 0...count {
+            let a = Float(i) / Float(count) * 2 * .pi
+            hv.append([cos(a) * inner * 1.04, sin(a) * inner * 1.04, 0.0002])
+            hn.append([0, 0, 1])
+            if i > 0 { hidx += [0, UInt32(i), UInt32(i + 1)] }
+        }
+        let hole = Self.geometry(v: hv, n: hn, uv: nil, idx: hidx, material: holeMaterial)
+        let eyelet = SCNNode()
+        eyelet.addChildNode(SCNNode(geometry: hole))
+        eyelet.addChildNode(SCNNode(geometry: thread))
+        return eyelet
+    }
+
+    private static func cordGeometry(_ path: [SIMD3<Float>], radius: Float, pitch: Float, phase: Float,
+                                     ends: (Bool, Bool), material: SCNMaterial) -> SCNGeometry {
+        geometry(merging: [tubeMesh(path, radius: radius, pitch: pitch, phase: phase, closed: false, ends: ends, flare: false)],
+                 material: material)
+    }
+
+    private struct Mesh { var v: [SIMD3<Float>] = []; var n: [SIMD3<Float>] = []; var uv: [SIMD2<Float>] = []; var idx: [UInt32] = [] }
+
+    /// A tube of twisted three-ply cord along `path`: each ply a rounded
+    /// ridge spiralling round, grooves between them. `ends` round off the
+    /// start/end (so jointed pieces meet without a seam); `flare` gives the
+    /// end a slightly spread, cut-square finish instead.
+    private static func tubeMesh(_ path: [SIMD3<Float>], radius: Float, pitch: Float, phase: Float, closed: Bool,
+                                 ends: (Bool, Bool), flare: Bool) -> Mesh {
+        let radial = 20
+        var rings = path
+        if closed { rings.append(path[1]) }
+        // Arc length.
+        var s: [Float] = [0]
+        for i in 1..<rings.count { s.append(s[i - 1] + simd_distance(rings[i], rings[i - 1])) }
+        // Parallel-transported frames.
+        func tangent(_ i: Int) -> SIMD3<Float> {
+            let a = rings[max(0, i - 1)], b = rings[min(rings.count - 1, i + 1)]
+            let d = b - a
+            return simd_length(d) > 1e-7 ? simd_normalize(d) : [0, -1, 0]
+        }
+        var t0 = tangent(0)
+        var normal = simd_normalize(simd_cross(t0, abs(t0.z) < 0.9 ? [0, 0, 1] : [1, 0, 0]))
+        var m = Mesh()
+        let total = s.last ?? 1
+        // Rounded ends: extra rings closing in over one radius.
+        let capRings = 5
+        func ring(_ p: SIMD3<Float>, _ t: SIMD3<Float>, _ nrm: SIMD3<Float>, _ arc: Float, _ scale: Float) {
+            let b = simd_cross(t, nrm)
+            for j in 0...radial {
+                let phi = Float(j) / Float(radial) * 2 * .pi
+                let twist = phi * 3 - (arc + phase) / pitch * 2 * .pi
+                // Three plies: rounded crowns, tighter grooves.
+                let ply = 0.86 + 0.14 * pow(0.5 + 0.5 * cos(twist), 0.6)
+                let r = radius * ply * scale
+                m.v.append(p + (nrm * cos(phi) + b * sin(phi)) * r)
+                m.uv.append([Float(j) / Float(radial) * 2, (arc + phase) / (radius * 2 * .pi)])
+            }
+        }
+        var ringCount = 0
+        if ends.0 && !closed {
+            for k in 0..<capRings {
+                let f = Float(k) / Float(capRings)          // 0 … <1
+                let theta = (1 - f) * .pi / 2
+                ring(rings[0] - t0 * radius * sin(theta) * 0.9, t0, normal, -radius * sin(theta), max(0.05, cos(theta)))
+                ringCount += 1
+            }
+        }
+        for i in 0..<rings.count {
+            let t = tangent(i)
+            // Transport the normal onto the new tangent.
+            normal = simd_normalize(normal - t * simd_dot(normal, t))
+            t0 = t
+            var scale: Float = 1
+            if flare && !closed { scale = 1 + 0.12 * smoothstep(0.8, 1, s[i] / total) }
+            ring(rings[i], t, normal, s[i], scale)
+            ringCount += 1
+        }
+        if ends.1 && !closed {
+            for k in 1...capRings {
+                let f = Float(k) / Float(capRings)
+                let theta = f * .pi / 2
+                ring(rings[rings.count - 1] + t0 * radius * sin(theta) * 0.9, t0, normal, total + radius * sin(theta),
+                     max(0.05, cos(theta)) * (flare ? 1.12 : 1))
+                ringCount += 1
+            }
+        }
+        let cols = radial + 1
+        for r in 0..<(ringCount - 1) {
+            for c in 0..<radial {
+                let a = UInt32(r * cols + c), b = a + 1, up = a + UInt32(cols), upB = up + 1
+                m.idx += [a, b, up, b, upB, up]
+            }
+        }
+        // Normals from the grid (smooth across the ply ridges).
+        m.n = [SIMD3<Float>](repeating: [0, 0, 1], count: m.v.count)
+        for r in 0..<ringCount {
+            for c in 0...radial {
+                let cl = c == 0 ? radial - 1 : c - 1, cr = c == radial ? 1 : c + 1
+                let around = m.v[r * cols + cr] - m.v[r * cols + cl]
+                let along = m.v[min(ringCount - 1, r + 1) * cols + c] - m.v[max(0, r - 1) * cols + c]
+                let nn = simd_cross(around, along)
+                m.n[r * cols + c] = simd_length(nn) > 1e-12 ? simd_normalize(nn) : [0, 0, 1]
+            }
+        }
+        // Closed loops: average the seam.
+        if closed {
+            for c in 0...radial {
+                let a = c, b = (ringCount - 1) * cols + c
+                let avg = simd_normalize(m.n[a] + m.n[b])
+                m.n[a] = avg; m.n[b] = avg
+            }
+        }
+        return m
+    }
+
+    private static func geometry(merging meshes: [Mesh], material: SCNMaterial) -> SCNGeometry {
+        var all = Mesh()
+        for mesh in meshes {
+            let base = UInt32(all.v.count)
+            all.v += mesh.v; all.n += mesh.n; all.uv += mesh.uv
+            all.idx += mesh.idx.map { $0 + base }
+        }
+        return geometry(v: all.v, n: all.n, uv: all.uv, idx: all.idx, material: material)
+    }
+
+    private static func geometry(v: [SIMD3<Float>], n: [SIMD3<Float>], uv: [SIMD2<Float>]?, idx: [UInt32],
+                                 material: SCNMaterial) -> SCNGeometry {
+        let stride = MemoryLayout<SIMD3<Float>>.stride
+        var sources = [
+            SCNGeometrySource(data: v.withUnsafeBytes { Data($0) }, semantic: .vertex, vectorCount: v.count,
+                              usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4,
+                              dataOffset: 0, dataStride: stride),
+            SCNGeometrySource(data: n.withUnsafeBytes { Data($0) }, semantic: .normal, vectorCount: n.count,
+                              usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4,
+                              dataOffset: 0, dataStride: stride),
+        ]
+        if let uv {
+            sources.append(SCNGeometrySource(data: uv.withUnsafeBytes { Data($0) }, semantic: .texcoord,
+                                             vectorCount: uv.count, usesFloatComponents: true, componentsPerVector: 2,
+                                             bytesPerComponent: 4, dataOffset: 0,
+                                             dataStride: MemoryLayout<SIMD2<Float>>.stride))
+        }
+        let g = SCNGeometry(sources: sources, elements: [SCNGeometryElement(indices: idx, primitiveType: .triangles)])
+        g.materials = [material]
         return g
     }
 
@@ -877,18 +1115,28 @@ final class DustBag {
     /// below it (riding down with it), their ends swinging free.
     private func poseCords(_ u: Float, _ angles: SIMD2<Float>) {
         let loosen = smoothstep(0, 0.28, u)
-        let fade = CGFloat(1 - smoothstep(0.4, 0.6, u))
+        // The cords go with the cloth as it slumps; gone before it heaps.
+        let fade = CGFloat(1 - smoothstep(0.36, 0.48, u))
+        cordGroup.opacity = fade
+        cordGroup.isHidden = fade <= 0
+        guard fade > 0 else { return }
         let seg = Self.segments
         let half = cordLength / 2
-        let lift = 0.009 * cordLength / 0.26
+        let lift = cordRadius * 0.9
+        // Eyelets: a little either side of the front centre of the casing.
+        let spread = max(2, Int((cordRadius * 2.6 / max(1e-4, bodyPerimeter) * Float(seg)).rounded()))
         for (i, cord) in cords.enumerated() {
-            cord.pivot.opacity = fade
-            guard fade > 0 else { continue }
-            // The ends part as the drawstring lets go.
-            let c = seg / 4 + Int((cord.side * (2 + 7 * loosen)).rounded())
+            let c = seg / 4 + Int(cord.side) * spread
             func surface(_ r: Int) -> SIMD3<Float> { pos[r * cols + c] + nrm[r * cols + c] * lift }
-            // Out through the middle of the channel.
-            let anchor = surface(cinchRow + 2)
+            let eyeRow = cinchRow + 2
+            let n = nrm[eyeRow * cols + c]
+            let along = pos[eyeRow * cols + c + 1] - pos[eyeRow * cols + c - 1]
+            let x = simd_normalize(along), z = simd_normalize(n), y = simd_normalize(simd_cross(z, x))
+            eyelets[i].simdTransform = simd_float4x4(columns: (SIMD4(x, 0), SIMD4(y, 0), SIMD4(z, 0),
+                                                              SIMD4(pos[eyeRow * cols + c] + z * 0.0012, 1)))
+            // Out of the eyelet, the slack lying over the cloth, ends swinging
+            // free; as the drawstring loosens the ends drop a little lower.
+            let anchor = surface(eyeRow) + SIMD3(0, -cordRadius * 0.6 * loosen, 0)
             // Where each half reaches, lying on the cloth.
             func reach(from start: SIMD3<Float>, below row: Int) -> (SIMD3<Float>, Int) {
                 for r in stride(from: row - 1, through: 0, by: -1) {
@@ -902,13 +1150,22 @@ final class DustBag {
             func turn(_ dir: SIMD3<Float>) -> simd_quatf {
                 simd_quatf(from: [0, -1, 0], to: simd_length(dir) > 1e-5 ? simd_normalize(dir) : [0, -1, 0])
             }
-            // The upper half is held by the cloth; the free end swings.
+            // The upper half is held by the cloth; the free end swings. Both
+            // swing across the cloth's surface, never into it.
+            func across(_ d: SIMD3<Float>, _ normal: SIMD3<Float>, _ angle: Float) -> SIMD3<Float> {
+                let n = simd_normalize(normal)
+                var r = simd_quatf(angle: angle, axis: n).act(simd_length(d) > 1e-6 ? simd_normalize(d) : [0, -1, 0])
+                let into = simd_dot(r, n)
+                if into < 0.05 { r += n * (0.05 - into) }
+                return simd_normalize(r)
+            }
             let swing = angles[i]
-            let upper = simd_quatf(angle: swing * 0.3 + cord.side * 0.06, axis: [0, 0, 1]) * turn(knee - anchor)
-            let lower = simd_quatf(angle: swing, axis: [0, 0, 1]) * turn(tip - knee)
+            let upperDir = across(knee - anchor, nrm[eyeRow * cols + c], swing * 0.3 + cord.side * 0.06)
+            let lowerDir = across(tip - knee, nrm[kneeRow * cols + c], swing)
+            let upper = turn(upperDir)
             cord.pivot.simdPosition = anchor
             cord.pivot.simdOrientation = upper
-            cord.knee.simdOrientation = upper.inverse * lower
+            cord.knee.simdOrientation = upper.inverse * turn(lowerDir)
         }
     }
 }
