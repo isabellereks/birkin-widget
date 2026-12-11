@@ -29,10 +29,10 @@ enum Exporter {
         return true
     }
 
-    /// Every Birkin size is the Birkin 30 scaled about the handles (that's
-    /// how the rig sizes them), so only that one is exported.
-    private static func model(_ style: BagStyle) -> BagStyle { style.family == .birkin ? .birkin30 : style }
-    private static func file(_ style: BagStyle) -> String { style.family == .birkin ? "birkin" : style.rawValue }
+    /// Each Birkin size has its own handles (a hand-sized drop, the same real
+    /// thickness), so every size is exported as its own model.
+    private static func model(_ style: BagStyle) -> BagStyle { style }
+    private static func file(_ style: BagStyle) -> String { style.rawValue }
 
     private static func hex(_ c: NSColor) -> String {
         let s = c.usingColorSpace(.sRGB) ?? c
