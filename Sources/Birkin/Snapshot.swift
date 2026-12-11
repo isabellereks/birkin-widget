@@ -117,7 +117,7 @@ enum Snapshot {
                 let roll = Float(env["BIRKIN_ROLL"] ?? "") ?? 0
                 let drape = Float(env["BIRKIN_DRAPE"] ?? "") ?? 0
                 for u in dust.split(separator: ",").compactMap({ Float($0) }) {
-                    let rig = BagRig(style: style)
+                    let rig = BagRig(style: style, texture: texture)
                     rig.apply(leather: leather, texture: texture, hardware: .gold)
                     rig.pivot.simdOrientation = simd_quatf(angle: roll, axis: [0, 0, 1])
                         * simd_quatf(angle: Float(BagPhysics.restYaw), axis: [0, 1, 0])
@@ -139,13 +139,28 @@ enum Snapshot {
             // BIRKIN_CHARM_CLOSEUP=1 narrows the camera onto the keychain.
             let closeup = env["BIRKIN_CHARM_CLOSEUP"] != nil
             if closeup { views = [("charm-front", 0, 0), ("charm-three-quarter", 0.55, 0)] }
+            // BIRKIN_VIEWS=name:yaw:open,… renders just those views; BIRKIN_LOOK=x,y,z
+            // with BIRKIN_ZOOM=<factor> narrows the camera onto a point, for close-ups.
+            if let list = env["BIRKIN_VIEWS"] {
+                views = list.split(separator: ",").compactMap { item in
+                    let f = item.split(separator: ":")
+                    guard f.count == 3, let yaw = Float(f[1]), let open = Float(f[2]) else { return nil }
+                    return (String(f[0]), yaw, open)
+                }
+            }
+            let look = env["BIRKIN_LOOK"].map { $0.split(separator: ",").compactMap { Float($0) } }
+            let zoom = CGFloat(Double(env["BIRKIN_ZOOM"] ?? "") ?? 1)
             for (name, yaw, open) in views {
-                let rig = BagRig(style: style)
+                let rig = BagRig(style: style, texture: texture)
                 rig.apply(leather: leather, texture: texture, hardware: .gold)
                 rig.setCharm(Charm.with(id: env["BIRKIN_CHARM"]))
-                rig.poseCharm(angle: 0, roll: 0, dust: 1)
                 rig.pivot.simdOrientation = simd_quatf(angle: yaw, axis: [0, 1, 0])
-                rig.pose(open: open, dropAngle: BagRig.dropTarget(open: open), lockAngle: 0, clocheAngle: 0, roll: 0)
+                // Handles where they settle in the app as the bag opens.
+                var p = BagPhysics()
+                p.flap.x = Double(open)
+                rig.pose(open: open, dropAngle: BagRig.dropTarget(open: open), lockAngle: 0, clocheAngle: 0, roll: 0,
+                         frontHandleTilt: Float(p.frontHandleTarget), backHandleTilt: Float(p.backHandleTarget))
+                rig.poseCharm(angle: 0, roll: 0, dust: 1)
                 if closeup {
                     let target = rig.charmAnchor.simdConvertPosition([0, -0.17, 0], to: nil)
                     rig.camera.look(at: SCNVector3(target))
@@ -154,7 +169,12 @@ enum Snapshot {
                 let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
                 renderer.scene = rig.scene
                 renderer.pointOfView = rig.camera
-                let size = closeup ? CGSize(width: 900, height: 900) : CGSize(width: 800, height: 760)
+                if let look, look.count == 3 {
+                    rig.camera.look(at: SCNVector3(look[0], look[1], look[2]))
+                    rig.camera.camera?.fieldOfView /= zoom
+                }
+                let k = CGFloat(Double(env["BIRKIN_SNAPSHOT_SCALE"] ?? "") ?? 1)
+                let size = closeup ? CGSize(width: 900, height: 900) : CGSize(width: 800 * k, height: 760 * k)
                 let image = renderer.snapshot(atTime: 0, with: size, antialiasingMode: .multisampling4X)
                 write(image, to: out.appendingPathComponent("\(style.rawValue)-\(name).png"), background: .white)
             }
