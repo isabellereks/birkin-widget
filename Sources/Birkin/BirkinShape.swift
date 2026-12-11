@@ -234,9 +234,27 @@ enum Birkin {
         pos.reserveCapacity(sections.count * cols * 2)
         uv.reserveCapacity(sections.count * cols * 2)
         for s in sections {
-            for p in panelRing(s, quarter: quarter, slit: slit) {
-                pos.append(drapePoint(s, p, softness: drape))
-                uv.append([Mesh.panelU(x: p.x, z: p.y, halfWidth: s.w / 2), s.y])
+            let ring = panelRing(s, quarter: quarter, slit: slit)
+            let start = pos.count
+            for p in ring { pos.append(drapePoint(s, p, softness: drape)) }
+            // Texture runs flat across the panels; on the gussets it follows
+            // the leather round the fold (by arc length from the side's
+            // centre line), so the deep pleat doesn't smear the grain.
+            var arc = [Float](repeating: 0, count: ring.count)
+            for c in 1..<ring.count {
+                let a = pos[start + c - 1], b = pos[start + c]
+                arc[c] = arc[c - 1] + simd_length(SIMD2(b.x - a.x, b.z - a.z))
+            }
+            let perimeter = arc[ring.count - 1]
+            let D: Float = 0.3, W: Float = 0.5
+            for (c, p) in ring.enumerated() {
+                let panel = p.y >= 0 ? D + W - p.x : 3 * D + 3 * W + p.x
+                let side: Float
+                if c <= quarter { side = arc[c] }
+                else if c >= 3 * quarter { side = 4 * D + 4 * W + arc[c] - perimeter }
+                else { side = 2 * D + 2 * W + arc[c] - arc[2 * quarter] }
+                let w = 1 - smoothstep(0.8, 0.97, abs(p.y) / (s.d / 2))
+                uv.append([panel + (side - panel) * w, s.y])
             }
         }
         func inSlot(_ r: Int, _ rows: [Mesh.Section]) -> Bool {
@@ -450,6 +468,16 @@ enum Birkin {
             outIdx[i] = ringPoints.count - 1
         }
         let per = ringPoints.count
+        // Texture runs round the fold by arc length, so the rounded front
+        // and back edges keep the grain's real size.
+        var ringArc = [Float](repeating: 0, count: per)
+        var run: Float = 0
+        for i in 0..<m {
+            if i > 0 { run += simd_distance(profile[i], profile[i - 1]) }
+            ringArc[inIdx[i]] = run
+            ringArc[outIdx[i]] = run
+        }
+        ringArc[inIdx[0]] = run + simd_distance(profile[m - 1], profile[0])
         let steps = 40
         var pos: [SIMD3<Float>] = [], uv: [SIMD2<Float>] = []
         func place(_ x: Float, _ q: SIMD2<Float>) -> SIMD3<Float> {
@@ -503,8 +531,8 @@ enum Birkin {
             caps += idx
         }
         var cosine: [SIMD3<Float>] = [], sine: [SIMD3<Float>] = []
-        for p in pos {
-            uv.append([p.x, p.z - p.y * 0.35])
+        for (i, p) in pos.enumerated() {
+            uv.append(i < (steps + 1) * per ? [p.x, ringArc[i % per]] : [p.x, p.z])
             let sag = crown(p.x)
             let weight = 1 - smoothstep(0.012, flapDepth, p.z)
             let dy = (-0.02 + sag) * weight
