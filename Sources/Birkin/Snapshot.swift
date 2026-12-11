@@ -23,6 +23,7 @@ enum Snapshot {
             time("dust bag build") { _ = DustBag(around: rig.bag) }
             time("dust pose x120 (unwrapping)") { for i in 0..<120 { rig.setDust(Float(i) / 120, drape: 0.1) } }
             time("rig init") { _ = BagRig() }
+            time("leather change with new drape") { rig.apply(leather: Leather.all[0], texture: .swift, hardware: .gold) }
             time("pose x120 (opening)") { for i in 0..<120 { rig.pose(open: Float(i) / 119, dropAngle: 0, lockAngle: 0, clocheAngle: 0, roll: 0) } }
             time("pose x120 (idle)") { for _ in 0..<120 { rig.pose(open: 1, dropAngle: 0, lockAngle: 0, clocheAngle: 0, roll: 0) } }
             time("render x60 1400px idle") { for _ in 0..<60 { _ = renderer.snapshot(atTime: 0, with: CGSize(width: 1400, height: 1400), antialiasingMode: .multisampling4X) } }
