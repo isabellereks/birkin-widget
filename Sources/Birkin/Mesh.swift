@@ -472,3 +472,48 @@ final class BlendedMesh {
         node.geometry = geometry
     }
 }
+
+/// Like `BlendedMesh`, but blended on the GPU by SceneKit's morpher: each
+/// target is an offset from the base, added with its weight, so setting the
+/// weights costs nothing on the main thread. Weights may be any value.
+@MainActor
+final class MorphedMesh {
+    let node: SCNNode
+    private let morpher = SCNMorpher()
+    private var weights: [Float]
+
+    convenience init(_ base: RawMesh, targets: [RawMesh], materials: [SCNMaterial]) {
+        self.init(base, offsets: targets.map { t in
+            precondition(t.pos.count == base.pos.count, "Morph targets need matching topology")
+            return (zip(t.pos, base.pos).map { $0 - $1 }, zip(t.nrm, base.nrm).map { $0 - $1 })
+        }, materials: materials)
+    }
+
+    init(_ base: RawMesh, offsets: [(pos: [SIMD3<Float>], nrm: [SIMD3<Float>])], materials: [SCNMaterial]) {
+        let geometry = base.geometry()
+        geometry.materials = materials
+        node = SCNNode(geometry: geometry)
+        weights = Array(repeating: 0, count: offsets.count)
+        morpher.calculationMode = .additive
+        morpher.unifiesNormals = false
+        morpher.targets = offsets.map { offset in
+            let stride = MemoryLayout<SIMD3<Float>>.stride
+            func source(_ v: [SIMD3<Float>], _ semantic: SCNGeometrySource.Semantic) -> SCNGeometrySource {
+                SCNGeometrySource(data: v.withUnsafeBytes { Data($0) }, semantic: semantic, vectorCount: v.count,
+                                  usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4,
+                                  dataOffset: 0, dataStride: stride)
+            }
+            return SCNGeometry(sources: [source(offset.pos, .vertex), source(offset.nrm, .normal)],
+                               elements: geometry.elements)
+        }
+        node.morpher = morpher
+    }
+
+    /// Sets the weights in target order (missing ones stay as they are).
+    func set(_ values: Float...) {
+        for (i, w) in values.enumerated() where i < weights.count && abs(w - weights[i]) > 1e-5 {
+            weights[i] = w
+            morpher.setWeight(CGFloat(w), forTargetAt: i)
+        }
+    }
+}
