@@ -135,7 +135,7 @@ final class BagController: NSObject {
     init(model: BagModel, beside: NSRect? = nil) {
         self.model = model
         placeBeside = beside
-        rig = BagRig(style: model.style)
+        rig = BagRig(style: model.style, texture: model.texture)
         let size = Self.baseSize
         panel = BagPanel(
             contentRect: NSRect(origin: .zero, size: size),
@@ -635,7 +635,7 @@ final class BagController: NSObject {
         rigs[rig.style] = rig
         let buildStart = CACurrentMediaTime()
         let cached = rigs[style] != nil
-        let next = rigs[style] ?? BagRig(style: style)
+        let next = rigs[style] ?? BagRig(style: style, texture: model.texture)
         frameLog?.measure(cached ? "switch \(style.rawValue) (cached)" : "switch \(style.rawValue) build", since: buildStart)
         let applyStart = CACurrentMediaTime()
         next.apply(leather: model.leather, tint: model.tint, texture: model.texture,
@@ -1011,7 +1011,7 @@ final class BagController: NSObject {
         prewarmAt = CACurrentMediaTime() + 2
         guard rigs[style] == nil, style != rig.style else { prewarmAt = 0; return prewarmNextBag() }
         let start = CACurrentMediaTime()
-        let built = BagRig(style: style)
+        let built = BagRig(style: style, texture: model.texture)
         rigs[style] = built
         sceneView.prepare([built.scene], completionHandler: nil)
         frameLog?.measure("prebuilt \(style.rawValue) at rest", since: start)
