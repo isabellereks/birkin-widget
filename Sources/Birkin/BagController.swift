@@ -188,6 +188,37 @@ final class BagController: NSObject {
             }
             return
         }
+        // BIRKIN_DEMO=settings: with the settings open, picks colours, drags
+        // the tint, then tries leathers, metals and threads.
+        if ProcessInfo.processInfo.environment["BIRKIN_DEMO"] == "settings" {
+            model.inDustBag = false
+            var at = delay + 1.5
+            func step(_ name: String?, _ action: @escaping @MainActor (BagModel) -> Void) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + at) { [weak self] in
+                    guard let self else { return }
+                    if let name {
+                        self.frameLog?.note("▶︎ \(name)")
+                        flushPrint("[demo] \(name)")
+                    }
+                    action(self.model)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay + 0.5) { [weak self] in
+                guard let self else { return }
+                self.studio.open(near: self.panel.frame, expanded: true)
+            }
+            for leather in Leather.all.prefix(8) { step("colour \(leather.id)") { $0.leather = leather }; at += 0.4 }
+            for i in 0..<120 { step(i == 0 ? "tint drag" : nil) { $0.tint = Tint(hue: Double(i) / 400, intensity: 1) }; at += 1.0 / 60 }
+            at += 0.5
+            for texture in LeatherTexture.allCases { step("leather \(texture.rawValue)") { $0.texture = texture }; at += 0.6 }
+            for metal in Hardware.allCases { step("metal \(metal.rawValue)") { $0.hardware = metal }; at += 0.5 }
+            for thread in Stitching.allCases { step("thread \(thread.rawValue)") { $0.stitching = thread }; at += 0.5 }
+            DispatchQueue.main.asyncAfter(deadline: .now() + at + 1) { [weak self] in
+                self?.frameLog?.summary()
+                NSApp.terminate(nil)
+            }
+            return
+        }
         let steps: [(Double, String, @MainActor (BagModel) -> Void)] = [
             (0.5, "wrap", { $0.inDustBag = true }),
             (2.0, "unwrap", { $0.inDustBag = false }),
@@ -280,6 +311,12 @@ final class BagController: NSObject {
         sceneView.rendersContinuously = false
         sceneView.isPlaying = false
         sceneView.allowsCameraControl = false
+        // SceneKit holds the scene's lock while it waits for the window
+        // server to take each frame, which with display sync on is most of
+        // every frame; any pose, colour or hit test on the main thread then
+        // waited too (a colour change took 10-30 ms). The window is
+        // composited, so presenting without waiting can't tear.
+        (sceneView.layer as? CAMetalLayer)?.displaySyncEnabled = false
         if let frameLog { sceneView.delegate = frameLog.render }
         sceneView.registerForDraggedTypes([.fileURL])
     }
@@ -634,8 +671,10 @@ final class BagController: NSObject {
             let picked = key != self.lastAppliedKey
             self.lastAppliedKey = key
             self.lastAppliedAt = CACurrentMediaTime()
+            let start = CACurrentMediaTime()
             self.rig.apply(leather: self.model.leather, tint: self.model.tint, texture: self.model.texture,
                            hardware: self.model.hardware, stitching: self.model.stitching, animated: picked && !first)
+            self.frameLog?.measure("look", since: start)
             if picked && !first { self.physics.jiggle(0.25) }
             self.wake()
         }
