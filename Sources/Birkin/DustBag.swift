@@ -95,10 +95,10 @@ final class DustBag {
     private var last = SIMD3<Float>(-1, 0, 0)
     private var lastCords = SIMD2<Float>(-9, -9)
 
-    init(around bag: SCNNode, printed: Bool = false) {
+    init(around bag: SCNNode, printed: Bool = false, landscape: Bool = false) {
         setUpMaterials(printed: printed)
         measure(bag, ease: 0.02)
-        layout()
+        layout(landscape: landscape)
         buildMeshes()
         node.addChildNode(cloth)
         node.addChildNode(stitchNode)
@@ -363,7 +363,7 @@ final class DustBag {
     // MARK: - Cut
 
     /// Sizes the pouch from the measured bag and lays out the grid.
-    private func layout() {
+    private func layout(landscape: Bool) {
         let bins = hugA.count
         bagBottom = profileY0
         bodyTop = profileY0 + profileStep * Float(bodyTopBin)
@@ -386,9 +386,15 @@ final class DustBag {
         // sides falling straight to squared corners and rounding in through
         // soft shoulders to the cinch. Wide enough that the bag inside never
         // pushes the sides out, even up in the shoulders.
+        // A wide satchel needs room sideways for its zip pulls. Stop the
+        // gathers above the handles instead of adding that slack vertically.
+        func panelHeight() -> Float {
+            let limit: Float = landscape ? bagTop + 0.22 - seamY : .infinity
+            return max(room, min(limit, halfWidth * 2.24))
+        }
         halfWidth = (widest + ease) * 1.12 + depth * 0.45
         for _ in 0..<3 {
-            let height = max(room, halfWidth * 2.24)
+            let height = panelHeight()
             let band = seamY + height - channel - ruffle
             var need = halfWidth
             for i in 0...bodyTopBin {
@@ -398,7 +404,7 @@ final class DustBag {
             }
             halfWidth = need
         }
-        topY = seamY + max(room, halfWidth * 2.24)
+        topY = seamY + panelHeight()
         cordRadius = 0.0085
 
         // Rows: even up the panels, then closer through the gathered band.

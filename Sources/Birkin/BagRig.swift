@@ -1145,7 +1145,7 @@ final class BagRig {
         // Everything already on the bag that casts (the soft floor shadow
         // doesn't, and stays that way).
         bag.enumerateHierarchy { node, _ in if node.castsShadow { shadowCasters.append(node) } }
-        let dust = DustBag(around: bag, printed: style.family == .birkin)
+        let dust = DustBag(around: bag, printed: style.family == .birkin, landscape: style == .leCity)
         dustBag = dust
         dust.node.enumerateHierarchy { node, _ in node.categoryBitMask = Self.hitMask }
         bag.addChildNode(dust.node)

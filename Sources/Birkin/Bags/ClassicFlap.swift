@@ -11,10 +11,10 @@ import simd
 ///   front as one quilted piece with a soft roll at each fold and rounded
 ///   lower corners. The quilting runs on from the back without a break.
 /// - Inner flap: a second, smooth flap under the outer one.
-/// - Turn-lock: a plain rectangular plate on the flap with a slot; a
+/// - Turn-lock: interlocking Cs on the leather tongue. A
 ///   turning bar on the body comes through it.
-/// - Strap: chain with a leather ribbon woven through, worn doubled, rising
-///   from grommets on the gussets to where it's held.
+/// - Strap: a leather-threaded chain suspended from the rear lid eyelets,
+///   with the shorter run draped across the flap.
 /// - Back: a slip pocket with a half-moon dip in its top edge.
 ///
 /// Opening: the bar turns, the outer flap rolls back off the top, then the
@@ -25,8 +25,8 @@ final class ClassicFlap: BagDesign {
     nonisolated static let D: Float = 0.217
 
     let hangTop: Float = 1.13
-    /// The left chain grommet, on the gusset.
-    var charmMount: CharmMount { CharmMount(position: [-(Self.W / 2) + 0.03, Body.eyeY + 0.02, 0.125], side: 0, lean: 0.25) }
+    /// Front left grommet.
+    var charmMount: CharmMount { CharmMount(position: [-0.278, Self.H + 0.022, 0.145], side: 0, lean: 0.25) }
     let displayScale: Float = 1.2
     let mouthY: Float = 0.4
     let dropStartY: Float = 1.0
@@ -34,6 +34,9 @@ final class ClassicFlap: BagDesign {
     private var outerFlap: KeyedMesh!
     private var innerFlap: KeyedMesh!
     private let plate = SCNNode()
+    private let shoulder = SCNNode()
+    private let eyes = SCNNode()
+    private var chainDrape: [KeyedMesh] = []
     private let knob = SCNNode()
     private let zip = SCNNode()
 
@@ -47,15 +50,15 @@ final class ClassicFlap: BagDesign {
         // Quilting. Diamonds a touch taller than wide; a whole number of them
         // round the body so the pattern closes on itself.
         let ring = Self.ring
-        let count = (ring.perimeter / 0.19).rounded()
+        let count = (ring.perimeter / 0.119).rounded()
         let across = ring.perimeter / count
-        let tall: Float = 0.213
+        let tall: Float = 0.133
         // The flap's quilting puts a vertex on the lock; the body's is phased
         // so the back runs straight on into the flap.
-        let flapQuilt = DiamondQuilt(across: across, tall: tall, origin: [0, FlapCut.lockSigma], puff: 0.013, softness: 0.45)
+        let flapQuilt = DiamondQuilt(across: across, tall: tall, origin: [0, FlapCut.lockSigma], puff: 0.012, softness: 0.53)
         let odd = Int(count) % 2 == 1
         let y0 = outer.length + outer.anchorY - FlapCut.lockSigma - (odd ? tall / 2 : 0)
-        let bodyQuilt = DiamondQuilt(across: across, tall: tall, origin: [0, y0], puff: 0.013, softness: 0.45)
+        let bodyQuilt = DiamondQuilt(across: across, tall: tall, origin: [0, y0], puff: 0.012, softness: 0.53)
 
         let lockClosed = outer.frame(open: 0, at: SIMD2(0, lockS))
         let body = Body(ring: ring, quilt: bodyQuilt, anchorY: outer.anchorY, lockY: lockClosed.p.y)
@@ -83,13 +86,24 @@ final class ClassicFlap: BagDesign {
 
         buildLock(kit, closed: lockClosed)
         buildZip(kit, width: inner.width)
-        buildStrap(kit)
+        buildStrap(kit, keys: keys)
+        pose(BagPose())
     }
 
     func pose(_ pose: BagPose) {
         let a = pose.open
         knob.simdEulerAngles = [0, 0, .pi / 2 * (1 - smoothstep(0, 0.12, a))]
-        outerFlap.set(smoothstep(0.1, 0.62, a))
+        let lift = smoothstep(0.1, 0.62, a)
+        outerFlap.set(lift)
+        for piece in chainDrape { piece.set(lift) }
+        let cut = FlapCut.outer
+        let lid = cut.frame(open: lift, at: [0, cut.eyeStart])
+        eyes.simdTransform = simd_float4x4(columns: (SIMD4(lid.tx, 0), SIMD4(lid.n, 0),
+                                                      SIMD4(lid.ts, 0), SIMD4(lid.p, 1)))
+        shoulder.simdPosition = lid.p + 0.023 * lid.n
+        // The rear links pivot in the eyelets. Allow the arch to trail the
+        // fold, keeping it on the outside of the lid through the whole lift.
+        shoulder.simdEulerAngles.x = 0.52 * (cut.folds(lift).back - .pi / 2)
         innerFlap.set(smoothstep(0.36, 0.88, a))
         plate.simdTransform = outerFlap.frame
         zip.simdTransform = innerFlap.frame
@@ -126,7 +140,6 @@ final class ClassicFlap: BagDesign {
         /// Where the flap leaves the back panel.
         let anchorY: Float
         let lockY: Float
-        static let eyeY: Float = 0.47
         static let pocketHalf: Float = ClassicFlap.ring.cornerArc - 0.003
         static let pocketBottom: Float = 0.03
 
@@ -186,12 +199,6 @@ final class ClassicFlap: BagDesign {
             let fu = around(u, 0)
             let lock = ((fu / 0.048) * (fu / 0.048) + ((y - lockY) / 0.031) * ((y - lockY) / 0.031)).squareRoot()
             h *= smoothstep(0.8, 1.3, lock)
-            // Grommets.
-            for side in [P / 4, 3 * P / 4] {
-                let d = around(u, side)
-                let r = ((d * d) + (y - Body.eyeY) * (y - Body.eyeY)).squareRoot()
-                h *= smoothstep(0.018, 0.034, r)
-            }
             return h - press
         }
 
@@ -205,10 +212,6 @@ final class ClassicFlap: BagDesign {
             }
             let fu = around(u, 0)
             if abs(fu) < 0.05 && abs(y - lockY) < 0.034 { return false }
-            for side in [P / 4, 3 * P / 4] {
-                let d = around(u, side)
-                if d * d + (y - Body.eyeY) * (y - Body.eyeY) < 0.03 * 0.03 { return false }
-            }
             return true
         }
     }
@@ -318,26 +321,25 @@ final class ClassicFlap: BagDesign {
     // MARK: - Turn-lock
 
     private func buildLock(_ kit: BagKit, closed: SheetFrame) {
-        // On the flap: a plain rounded-rectangle plate with a bevelled
-        // border, riding the flap.
-        let platePath = NSBezierPath(roundedRect: NSRect(x: -0.05, y: -0.03, width: 0.1, height: 0.06), xRadius: 0.011, yRadius: 0.011)
-        platePath.flatness = 0.0002
-        let plateShape = SCNShape(path: platePath, extrusionDepth: 0.0045)
-        plateShape.chamferRadius = 0.0016
-        plateShape.chamferMode = .front
-        plateShape.materials = [kit.metal]
-        let plateNode = SCNNode(geometry: plateShape)
-        plateNode.simdPosition = [0, 0, 0.00225]
-        plate.addChildNode(plateNode)
-        // A raised inner panel.
-        let insetPath = NSBezierPath(roundedRect: NSRect(x: -0.04, y: -0.02, width: 0.08, height: 0.04), xRadius: 0.0065, yRadius: 0.0065)
-        insetPath.flatness = 0.0002
-        let inset = SCNShape(path: insetPath, extrusionDepth: 0.0012)
-        inset.chamferRadius = 0.0005
-        inset.materials = [kit.metal]
-        let insetNode = SCNNode(geometry: inset)
-        insetNode.simdPosition = [0, 0, 0.0048]
-        plate.addChildNode(insetNode)
+        // A smooth leather tongue projects below the scooped flap.
+        let tab = Atelier.tongue(width: 0.186, above: 0.082, below: 0.062, thickness: 0.018, flare: 0.009)
+        Atelier.add(tab, kit.trim, to: plate, at: [0,0,-0.005])
+        // The two arcs pass over and under one another at the crossings.
+        for side: Float in [-1, 1] {
+            let arc = (0...64).map { i -> SIMD3<Float> in
+                let angle = (0.184 + 1.632 * Float(i) / 64) * .pi
+                let x = side * (0.018 + 0.035 * cos(angle))
+                let y = 0.035 * sin(angle)
+                return [x, y, 0.013 + side * 0.004 * sin(angle)]
+            }
+            let fitting = Atelier.add(Mesh.tube(arc, radius: 0.0078, sides: 12), kit.metal, to: plate)
+            fitting.simdScale.z = 0.75
+            for tip in [arc[0], arc[64]] {
+                let cap = SCNSphere(radius: 0.0078)
+                cap.segmentCount = 12
+                Atelier.add(cap, kit.metal, to: fitting, at: tip)
+            }
+        }
         kit.root.addChildNode(plate)
 
         // On the body: a base plate, a post through the flap, and the bar
@@ -345,13 +347,13 @@ final class ClassicFlap: BagDesign {
         let base = SCNNode()
         base.simdPosition = [0, closed.p.y, Self.D / 2]
         kit.root.addChildNode(base)
-        let basePlate = SCNBox(width: 0.07, height: 0.044, length: 0.006, chamferRadius: 0.0025)
+        let basePlate = SCNBox(width: 0.046, height: 0.036, length: 0.006, chamferRadius: 0.0025)
         basePlate.chamferSegmentCount = 4
         basePlate.materials = [kit.metal]
         let bp = SCNNode(geometry: basePlate)
         bp.simdPosition = [0, 0, 0.001]
         base.addChildNode(bp)
-        let front = closed.p.z + 0.0105 + 0.0054 - Self.D / 2
+        let front = closed.p.z + 0.0105 + 0.018 - Self.D / 2
         let post = SCNCylinder(radius: 0.0075, height: CGFloat(front))
         post.radialSegmentCount = 28
         post.materials = [kit.metal]
@@ -368,7 +370,7 @@ final class ClassicFlap: BagDesign {
         base.addChildNode(bn)
         knob.simdPosition = [0, 0, front + 0.0052]
         base.addChildNode(knob)
-        let bar = SCNBox(width: 0.048, height: 0.019, length: 0.009, chamferRadius: 0.0042)
+        let bar = SCNBox(width: 0.033, height: 0.016, length: 0.009, chamferRadius: 0.0042)
         bar.chamferSegmentCount = 6
         bar.materials = [kit.metal]
         knob.addChildNode(SCNNode(geometry: bar))
@@ -409,48 +411,61 @@ final class ClassicFlap: BagDesign {
 
     // MARK: - Strap
 
-    /// Two loops of chain, each from one grommet up over the hand and down to
-    /// the other, a leather ribbon woven through every link.
-    private func buildStrap(_ kit: BagKit) {
-        let link = Chain.link(length: 0.043, width: 0.031, wire: 0.0042)
-        var links: [RawMesh] = []
-        var ribbons: [RawMesh] = []
-        for strand in 0..<2 {
-            let z: Float = strand == 0 ? 0.011 : -0.011
-            let apex = hangTop - 0.016 - (strand == 0 ? 0 : 0.05)
-            let path = Chain.strandPath(apex: apex, z: z, radius: strand == 0 ? 0.06 : 0.055)
-            let (pts, tangents) = Chain.resample(path, spacing: 0.0285)
-            let (l, r) = Chain.build(link: link, points: pts, tangents: tangents, phase: strand)
-            links.append(l)
-            ribbons.append(r)
-        }
-        let chain = SCNNode(geometry: Quilting.merge(links).geometry())
-        chain.geometry?.materials = [kit.metal]
-        kit.root.addChildNode(chain)
-        let ribbon = SCNNode(geometry: Quilting.merge(ribbons).geometry())
-        ribbon.geometry?.materials = [kit.trim]
-        kit.root.addChildNode(ribbon)
-
-        // Grommets on the gussets, near the top.
+    /// The rear pair of eyelets supports the long loop. The shorter run
+    /// between the front two lies across the quilting and lifts with it.
+    private func buildStrap(_ kit: BagKit, keys: Int) {
+        let cut = FlapCut.outer
+        let x: Float = 0.278
+        kit.root.addChildNode(eyes)
+        kit.root.addChildNode(shoulder)
         for side: Float in [-1, 1] {
-            let ringG = SCNTorus(ringRadius: 0.0135, pipeRadius: 0.0042)
-            ringG.ringSegmentCount = 40
-            ringG.pipeSegmentCount = 12
-            ringG.materials = [kit.metal]
-            let g = SCNNode(geometry: ringG)
-            g.simdPosition = [side * (Self.W / 2 + 0.002), Body.eyeY, 0]
-            g.simdEulerAngles = [0, 0, .pi / 2]
-            g.simdScale = [1, 0.7, 1]
-            kit.root.addChildNode(g)
-            let hole = SCNCylinder(radius: 0.0095, height: 0.002)
-            let dark = SCNMaterial()
-            dark.diffuse.contents = NSColor(white: 0.03, alpha: 1)
-            dark.lightingModel = .constant
-            hole.materials = [dark]
-            let hn = SCNNode(geometry: hole)
-            hn.simdPosition = [side * (Self.W / 2 + 0.0002), Body.eyeY, 0]
-            hn.simdEulerAngles = [0, 0, .pi / 2]
-            kit.root.addChildNode(hn)
+            for d: Float in [0, cut.eyeSpacing] {
+                let p = SIMD3<Float>(side * x, 0.022, d)
+                let rim = SCNTorus(ringRadius: 0.024, pipeRadius: 0.006)
+                rim.ringSegmentCount = 28
+                rim.pipeSegmentCount = 10
+                Atelier.add(rim, kit.metal, to: eyes, at: p)
+                let washer = SCNCylinder(radius: 0.019, height: 0.003)
+                Atelier.add(washer, kit.edge, to: eyes, at: p)
+            }
+        }
+
+        let link = Chain.link(length: 0.044, width: 0.031, wire: 0.004)
+        let arch = (0...120).map { i -> SIMD3<Float> in
+            let t = Float(i - 60) / 60
+            let curve = (sqrt(t * t + 0.053) - 0.23) / 0.796
+            let y = (hangTop - Self.H - 0.045) * (1 - curve)
+            return [x * t, y, 0]
+        }
+        let (pts, tangents) = Chain.resample(arch, spacing: 0.029)
+        let (metal, ribbon) = Chain.build(link: link, points: pts, tangents: tangents, phase: 0)
+        Atelier.add(metal.geometry(), kit.metal, to: shoulder)
+        Atelier.add(ribbon.geometry(), kit.trim, to: shoulder)
+
+        // Thread the links in a flat plane, then wrap the same mesh over
+        // the fold in each pose. Every key retains the same link count.
+        let span = (0...80).map { i -> SIMD3<Float> in
+            let t = Float(i - 40) / 40
+            return [x * t, -0.167 * (1 - t * t), 0]
+        }
+        let (arc, directions) = Chain.resample(span, spacing: 0.029)
+        let (links, weave) = Chain.build(link: link, points: arc, tangents: directions, phase: 1)
+        for (flat, material) in [(links, kit.metal), (weave, kit.trim)] {
+            let poses = (0..<keys).map { k -> RawMesh in
+                var mesh = flat
+                let t = Float(k) / Float(keys - 1)
+                for i in mesh.pos.indices {
+                    let p = flat.pos[i], n = flat.nrm[i]
+                    let frame = cut.frame(open: t, at: [p.x, cut.eyeStart + cut.eyeSpacing - p.y])
+                    let seat = 0.023 + 0.013 * smoothstep(0, 0.044, -p.y)
+                    mesh.pos[i] = frame.p + frame.n * (p.z + seat)
+                    mesh.nrm[i] = frame.tx * n.x - frame.ts * n.y + frame.n * n.z
+                }
+                return mesh
+            }
+            let drape = KeyedMesh(poses, materials: [material])
+            kit.root.addChildNode(drape.node)
+            chainDrape.append(drape)
         }
     }
 }
@@ -484,7 +499,9 @@ struct FlapCut {
 
     var length: Float { rise + backFold + lid + frontFold + drop }
 
-    static let lockSigma: Float = 0.024
+    var eyeStart: Float { rise + backFold + 0.026 }
+    var eyeSpacing: Float { lid - 0.046 }
+    static let lockSigma: Float = -0.061
 
     /// The outer, quilted flap.
     static let outer: FlapCut = {
@@ -496,10 +513,10 @@ struct FlapCut {
         let lidStart = -D / 2 - 0.0002 + rB
         let rF = c + top
         let lidEnd = D / 2 + front - rF
-        return FlapCut(width: 0.858, corner: 0.05, thickness: 0.0105, taper: 0.03,
+        return FlapCut(width: 0.858, corner: 0.036, thickness: 0.0105, taper: 0.03,
                        anchorY: anchorY, anchorZ: -D / 2 - 0.0002, rise: rise,
                        backFold: rB * .pi / 2, lid: lidEnd - lidStart, frontFold: rF * .pi / 2,
-                       drop: (H + top - rF) - 0.152, lean: 0.016, openBack: -0.98, openFront: 0.32,
+                       drop: (H + top - rF) - 0.204, lean: 0.016, openBack: -0.98, openFront: 0.32,
                        cols: 144, rows: 122, stitchPerimeter: false)
     }()
 
@@ -569,7 +586,9 @@ struct FlapCut {
     }
 
     func frame(open t: Float, at d: SIMD2<Float>) -> SheetFrame {
-        let (p, psi) = profile(d.y, open: t)
+        // The flap rises slightly over the tab, dropping at the corners.
+        let scallop = taper > 0 ? 0.018 * pow(abs(d.x) / (width / 2), 2) : 0
+        let (p, psi) = profile(d.y + scallop * smoothstep(length - 0.13, length, d.y), open: t)
         let n = SIMD3<Float>(0, sin(psi), -cos(psi))
         return SheetFrame(p: SIMD3(d.x, p.x, p.y), n: n, tx: [1, 0, 0], ts: [0, cos(psi), sin(psi)])
     }
@@ -584,7 +603,7 @@ struct FlapCut {
         let S = length
         let lockFade: (SIMD2<Float>) -> Float = { d in
             guard let lockS else { return 1 }
-            let r = ((d.x / 0.064) * (d.x / 0.064) + ((d.y - lockS) / 0.042) * ((d.y - lockS) / 0.042)).squareRoot()
+            let r = ((d.x / 0.073) * (d.x / 0.073) + ((d.y - lockS) / 0.055) * ((d.y - lockS) / 0.055)).squareRoot()
             return smoothstep(0.8, 1.3, r)
         }
         var lines: [[SIMD2<Float>]] = []
@@ -928,75 +947,6 @@ struct BodyRing {
 
 // MARK: - Keyed mesh
 
-/// Like `BlendedMesh`, but through a run of shapes: each frame blends the
-/// two nearest. Only rebuilt while the weight changes (opening, closing).
-final class KeyedMesh {
-    /// Positions and normals of each key (texture coordinates are shared).
-    private let keys: [(pos: [SIMD3<Float>], nrm: [SIMD3<Float>])]
-    private let frames: [simd_float4x4]
-    private let elements: [SCNGeometryElement]
-    private let texcoords: SCNGeometrySource
-    private let materials: [SCNMaterial]
-    let node = SCNNode()
-    private(set) var frame = matrix_identity_float4x4
-    private var at: Float = -1
-
-    init(_ keys: [RawMesh], frames: [simd_float4x4] = [], materials: [SCNMaterial]) {
-        self.keys = keys.map { ($0.pos, $0.nrm) }
-        self.frames = frames
-        self.materials = materials
-        let a = keys[0]
-        elements = a.elements.map { SCNGeometryElement(indices: $0, primitiveType: .triangles) }
-        texcoords = SCNGeometrySource(
-            data: a.uv.withUnsafeBytes { Data($0) }, semantic: .texcoord, vectorCount: a.uv.count,
-            usesFloatComponents: true, componentsPerVector: 2, bytesPerComponent: 4,
-            dataOffset: 0, dataStride: MemoryLayout<SIMD2<Float>>.stride)
-        set(0)
-    }
-
-    func set(_ t: Float) {
-        let t = min(1, max(0, t))
-        guard abs(t - at) > 1e-4 else { return }
-        at = t
-        let f = t * Float(keys.count - 1)
-        let i = min(keys.count - 2, Int(f))
-        let w = f - Float(i)
-        let a = keys[i], b = keys[i + 1]
-        var pos = a.pos, nrm = a.nrm
-        if w > 1e-4 {
-            pos.withUnsafeMutableBufferPointer { p in
-                b.pos.withUnsafeBufferPointer { q in
-                    for k in p.indices { p[k] += (q[k] - p[k]) * w }
-                }
-            }
-            nrm.withUnsafeMutableBufferPointer { p in
-                b.nrm.withUnsafeBufferPointer { q in
-                    for k in p.indices { p[k] = simd_normalize(p[k] + (q[k] - p[k]) * w) }
-                }
-            }
-        }
-        if !frames.isEmpty {
-            let fa = frames[i], fb = frames[i + 1]
-            let qa = simd_quatf(fa), qb = simd_quatf(fb)
-            var m = simd_float4x4(simd_slerp(qa, qb, w))
-            m.columns.3 = fa.columns.3 + (fb.columns.3 - fa.columns.3) * w
-            frame = m
-        }
-        let stride = MemoryLayout<SIMD3<Float>>.stride
-        let vertices = SCNGeometrySource(
-            data: pos.withUnsafeBytes { Data($0) }, semantic: .vertex, vectorCount: pos.count,
-            usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4,
-            dataOffset: 0, dataStride: stride)
-        let normals = SCNGeometrySource(
-            data: nrm.withUnsafeBytes { Data($0) }, semantic: .normal, vectorCount: nrm.count,
-            usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4,
-            dataOffset: 0, dataStride: stride)
-        let geometry = SCNGeometry(sources: [vertices, normals, texcoords], elements: elements)
-        geometry.materials = materials
-        node.geometry = geometry
-    }
-}
-
 // MARK: - Chain
 
 enum Chain {
@@ -1037,53 +987,6 @@ enum Chain {
         }
         Mesh.orient(&idx, pos, normals: nrm)
         return RawMesh(pos: pos, nrm: nrm, uv: Array(repeating: .zero, count: pos.count), elements: [idx])
-    }
-
-    /// From one grommet, up the gusset, over the flap's corner, round the
-    /// hand and down to the other grommet.
-    static func strandPath(apex: Float, z: Float, radius R: Float) -> [SIMD3<Float>] {
-        let W = ClassicFlap.W, H = ClassicFlap.H
-        let eye = SIMD2<Float>(W / 2 + 0.0165, ClassicFlap.Body.eyeY + 0.03)
-        let hook = SIMD2<Float>(W / 2 + 0.003, ClassicFlap.Body.eyeY + 0.004)
-        let corner = SIMD2<Float>(W / 2 + 0.019, H + 0.034)
-        let centre = SIMD2<Float>(0, apex - R)
-        // Tangent from the corner to the top circle, on the outside.
-        let q = SIMD2<Float>(-corner.x, corner.y) - centre
-        let d = simd_length(q)
-        let alpha = acos(min(1, R / d))
-        let theta = atan2(q.y, q.x)
-        var tangentAngle = theta - alpha
-        if tangentAngle < -.pi { tangentAngle += 2 * .pi }
-        var left: [SIMD2<Float>] = []
-        let e = SIMD2<Float>(-eye.x, eye.y), c = SIMD2<Float>(-corner.x, corner.y)
-        let tp = centre + R * SIMD2(cos(tangentAngle), sin(tangentAngle))
-        // Eyelet → corner, rounded over the corner with a quadratic.
-        let fillet: Float = 0.045
-        let inDir = simd_normalize(c - e), outDir = simd_normalize(tp - c)
-        let p0 = c - inDir * fillet, p2 = c + outDir * fillet
-        let h = SIMD2<Float>(-hook.x, hook.y)
-        for i in 0..<6 { left.append(h + (e - h) * Float(i) / 6) }
-        for i in 0...20 { left.append(e + (p0 - e) * Float(i) / 20) }
-        for i in 1...16 {
-            let t = Float(i) / 16
-            left.append((1 - t) * (1 - t) * p0 + 2 * (1 - t) * t * c + t * t * p2)
-        }
-        let straight = Int(simd_distance(p2, tp) / 0.004)
-        for i in 1...max(1, straight) { left.append(p2 + (tp - p2) * Float(i) / Float(max(1, straight))) }
-        // Over the top.
-        var top: [SIMD2<Float>] = []
-        let steps = 60
-        for i in 1..<steps {
-            let ang = tangentAngle + (Float.pi - 2 * tangentAngle) * Float(i) / Float(steps)
-            top.append(centre + R * SIMD2(cos(ang), sin(ang)))
-        }
-        let right = left.reversed().map { SIMD2<Float>(-$0.x, $0.y) }
-        let all = left + top + right
-        // Strands sit a little apart in depth, closing in at the grommets.
-        return all.map { p in
-            let near = smoothstep(ClassicFlap.H + 0.02, ClassicFlap.Body.eyeY + 0.01, p.y)
-            return SIMD3<Float>(p.x, p.y, z * (1 - 0.6 * near))
-        }
     }
 
     static func resample(_ path: [SIMD3<Float>], spacing: Float) -> ([SIMD3<Float>], [SIMD3<Float>]) {

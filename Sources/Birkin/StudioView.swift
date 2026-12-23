@@ -760,6 +760,14 @@ struct BagGlyph: Shape {
             path.addRoundedRect(in: CGRect(x: r.minX + 0.1 * w, y: r.minY + 0.5 * h, width: 0.8 * w, height: 0.36 * h),
                                 cornerSize: CGSize(width: 0.16 * w, height: 0.16 * w))
             path.addPath(handle(p(0.16, 0.54), p(0.84, 0.54), top: p(0.5, 0.1), width: 0.05 * w))
+        case .leCity:
+            path.move(to: p(0.08, 0.86))
+            path.addLine(to: p(0.14, 0.36))
+            path.addQuadCurve(to: p(0.86, 0.36), control: p(0.5, 0.49))
+            path.addLine(to: p(0.92, 0.86))
+            path.closeSubpath()
+            path.addPath(handle(p(0.32, 0.43), p(0.68, 0.43), top: p(0.5, 0.12), width: 0.055 * w))
+            path.addRect(CGRect(origin: p(0.3, 0.56), size: CGSize(width: 0.4 * w, height: 0.055 * h)))
         case .bonnie:
             // Soft rounded top, one handle.
             path.move(to: p(0.12, 0.86))

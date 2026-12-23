@@ -23,6 +23,23 @@ enum Mesh {
             return [w / 2 * spow(cos(t), e), d / 2 * spow(sin(t), e)]
         }
 
+        /// Intersect the front panel at x. The superellipse has a direct
+        /// inverse unless the gusset folds inward. In that case, find the
+        /// outermost intersection to Float precision.
+        func front(at x: Float) -> SIMD2<Float> {
+            let u = min(abs(x) * 2 / w, 1)
+            let z = d / 2 * pow(max(0, 1 - pow(u, n)), 1 / n)
+            let plain = pinched([x, z])
+            if abs(plain.x - x) < 1e-6 { return plain }
+            var lo: Float = 0, hi = Float.pi / 2
+            for _ in 0..<22 {
+                let mid = (lo + hi) / 2
+                if pinched(point(mid)).x > abs(x) { lo = mid } else { hi = mid }
+            }
+            let p = pinched(point((lo + hi) / 2))
+            return [x < 0 ? -p.x : p.x, p.y]
+        }
+
         func pinched(_ p: SIMD2<Float>) -> SIMD2<Float> {
             var p = p
             if bulge > 0 {
@@ -450,78 +467,22 @@ struct RawMesh {
     }
 }
 
-/// Blends between two meshes with the same topology (closed and open bag).
-/// Done on the CPU, and only when the weight changes, which is just while the
-/// bag opens or closes.
+/// Two or three poses with matching topology. Keep the same vertex buffers
+/// throughout a drop, including while the bag is filling as it closes.
 final class BlendedMesh {
-    private let a: RawMesh
-    private let b: RawMesh
-    /// Optional third shape (the bag stuffed full), added on top.
-    private let c: RawMesh?
-    private let elements: [SCNGeometryElement]
-    private let texcoords: SCNGeometrySource
-    private let materials: [SCNMaterial]
-    let node = SCNNode()
-    private var weight: Float = -1
-    private var fullness: Float = -1
+    private let mesh: MorphedMesh
+    var node: SCNNode { mesh.node }
 
     init(_ a: RawMesh, _ b: RawMesh, full c: RawMesh? = nil, materials: [SCNMaterial]) {
-        precondition(a.pos.count == b.pos.count && (c?.pos.count ?? a.pos.count) == a.pos.count,
-                     "Blended meshes need matching topology")
-        self.a = a
-        self.b = b
-        self.c = c
-        self.materials = materials
-        elements = a.elements.map { SCNGeometryElement(indices: $0, primitiveType: .triangles) }
-        texcoords = SCNGeometrySource(
-            data: a.uv.withUnsafeBytes { Data($0) }, semantic: .texcoord, vectorCount: a.uv.count,
-            usesFloatComponents: true, componentsPerVector: 2, bytesPerComponent: 4,
-            dataOffset: 0, dataStride: MemoryLayout<SIMD2<Float>>.stride)
-        set(0)
+        mesh = MorphedMesh(a, targets: c.map { [b, $0] } ?? [b], materials: materials)
     }
 
     func set(_ w: Float, full f: Float = 0) {
-        let f = c == nil ? 0 : f
-        guard abs(w - weight) > 1e-4 || abs(f - fullness) > 1e-4 else { return }
-        weight = w
-        fullness = f
-        var pos: [SIMD3<Float>]
-        var nrm: [SIMD3<Float>]
-        if w <= 0 {
-            pos = a.pos; nrm = a.nrm
-        } else if w >= 1 {
-            pos = b.pos; nrm = b.nrm
-        } else {
-            pos = zip(a.pos, b.pos).map { $0 + ($1 - $0) * w }
-            nrm = zip(a.nrm, b.nrm).map { $0 + ($1 - $0) * w }
-        }
-        if let c, f > 0 {
-            for i in pos.indices {
-                pos[i] += (c.pos[i] - a.pos[i]) * f
-                nrm[i] += (c.nrm[i] - a.nrm[i]) * f
-            }
-        }
-        if w > 0 && w < 1 || f > 0 {
-            nrm = nrm.map { simd_length($0) > 1e-6 ? simd_normalize($0) : $0 }
-        }
-        let stride = MemoryLayout<SIMD3<Float>>.stride
-        let vertices = SCNGeometrySource(
-            data: pos.withUnsafeBytes { Data($0) }, semantic: .vertex, vectorCount: pos.count,
-            usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4,
-            dataOffset: 0, dataStride: stride)
-        let normals = SCNGeometrySource(
-            data: nrm.withUnsafeBytes { Data($0) }, semantic: .normal, vectorCount: nrm.count,
-            usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4,
-            dataOffset: 0, dataStride: stride)
-        let geometry = SCNGeometry(sources: [vertices, normals, texcoords], elements: elements)
-        geometry.materials = materials
-        node.geometry = geometry
+        mesh.set(w, f)
     }
 }
 
-/// Like `BlendedMesh`, but blended on the GPU by SceneKit's morpher: each
-/// target is an offset from the base, added with its weight, so setting the
-/// weights costs nothing on the main thread. Weights may be any value.
+/// Each target is an offset from the base, added with its weight.
 final class MorphedMesh {
     let node: SCNNode
     private let morpher = SCNMorpher()
@@ -554,11 +515,57 @@ final class MorphedMesh {
         node.morpher = morpher
     }
 
+    /// Key 0 is the base. Clear the previous interval even on a jump or reversal.
+    func interpolate(from key: Int, fraction: Float) {
+        for i in weights.indices {
+            let w: Float = i == key ? fraction : (i + 1 == key ? 1 - fraction : 0)
+            if weights[i] != w {
+                weights[i] = w
+                morpher.setWeight(CGFloat(w), forTargetAt: i)
+            }
+        }
+    }
+
     /// Sets the weights in target order (missing ones stay as they are).
     func set(_ values: Float...) {
         for (i, w) in values.enumerated() where i < weights.count && abs(w - weights[i]) > 1e-5 {
             weights[i] = w
             morpher.setWeight(CGFloat(w), forTargetAt: i)
+        }
+    }
+}
+
+/// The hardware follows the same pair of poses as the leather.
+final class KeyedMesh {
+    private let mesh: MorphedMesh
+    private let frames: [simd_float4x4]
+    private let last: Int
+    var node: SCNNode { mesh.node }
+    private(set) var frame = matrix_identity_float4x4
+    private var at: Float = -1
+
+    init(_ keys: [RawMesh], frames: [simd_float4x4] = [], materials: [SCNMaterial]) {
+        precondition(keys.count >= 2 && (frames.isEmpty || frames.count == keys.count))
+        last = keys.count - 1
+        mesh = MorphedMesh(keys[0], targets: Array(keys.dropFirst()), materials: materials)
+        self.frames = frames
+        set(0)
+    }
+
+    func set(_ t: Float) {
+        let t = min(1, max(0, t))
+        guard abs(t - at) > 1e-4 else { return }
+        at = t
+        let f = t * Float(last)
+        let i = min(last - 1, Int(f))
+        let w = f - Float(i)
+        mesh.interpolate(from: i, fraction: w)
+        if !frames.isEmpty {
+            let fa = frames[i], fb = frames[i + 1]
+            let qa = simd_quatf(fa), qb = simd_quatf(fb)
+            var m = simd_float4x4(simd_slerp(qa, qb, w))
+            m.columns.3 = fa.columns.3 + (fb.columns.3 - fa.columns.3) * w
+            frame = m
         }
     }
 }

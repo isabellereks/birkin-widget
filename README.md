@@ -14,6 +14,8 @@ On Windows? There's a beta: see [Windows](#windows-beta) below.
 
 ## Use
 
+Choose a Birkin (25, 30, 35 or 40), Chanel Classic Flap, Lady Dior, Coach Pillow Tabby, Prada Bonnie or Balenciaga Le City in the style picker.
+
 - **Click** to take it out of its dust bag, then to open and close it
 - **Drag files** onto it to put them in
 - **Drag or throw** it around

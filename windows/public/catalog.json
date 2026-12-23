@@ -265,6 +265,18 @@
       ],
       "name" : "Bonnie",
       "screenScale" : 1
+    },
+    {
+      "family" : "Le City",
+      "id" : "leCity",
+      "model" : "leCity",
+      "modelScale" : [
+        1,
+        1,
+        1
+      ],
+      "name" : "Le City",
+      "screenScale" : 1
     }
   ],
   "textures" : [

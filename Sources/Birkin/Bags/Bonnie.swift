@@ -32,6 +32,10 @@ final class Bonnie: BagDesign {
     private var laces: [(knot: SCNNode, pivot: SCNNode, side: Float, rest: SIMD3<Float>, full: SIMD3<Float>)] = []
     private let slider = SCNNode()
     private let pullTab = SCNNode()
+    private let plaque = SCNNode()
+    private let plaqueSeats = [BonnieShape.closed, BonnieShape.opened, BonnieShape.stuffed].map { state in
+        BonnieShape.deform(BonnieShape.panelPoint(0, 0.405, 1, state), state)
+    }
 
     typealias S = BonnieShape
 
@@ -58,11 +62,18 @@ final class Bonnie: BagDesign {
         buildHandle(kit)
         buildLaces(kit)
         buildZipPull(kit)
+        buildPlaque(kit)
+        pose(BagPose())
     }
 
     func pose(_ pose: BagPose) {
         for mesh in blended { mesh.set(pose.open, full: pose.full) }
         handleHinge.simdEulerAngles = [pose.frontHandleTilt, 0, 0]
+
+        let travel = smoothstep(0, 0.58, pose.open)
+        plaque.simdPosition = plaqueSeats[0] + (plaqueSeats[1] - plaqueSeats[0]) * pose.open
+            + (plaqueSeats[2] - plaqueSeats[0]) * pose.full + SIMD3(0,0,0.008)
+        plaque.simdEulerAngles.x = -0.29 + 0.18 * pose.open
 
         for lace in laces {
             lace.knot.simdPosition = lace.rest + (lace.full - lace.rest) * pose.full
@@ -76,9 +87,35 @@ final class Bonnie: BagDesign {
 
         // The pull runs from one end of the zip to the other; at the far end
         // its tab droops over the top of the gusset.
-        let travel = smoothstep(0, 0.85, pose.open)
-        slider.simdPosition = S.sliderClosed + (S.sliderOpen - S.sliderClosed) * travel
+        let track = S.sliderClosed + (S.sliderOpen - S.sliderClosed) * travel
+        slider.simdPosition = S.deform(track, .init(open: pose.open))
         pullTab.simdEulerAngles = [0, 0, -1.05 * smoothstep(0.75, 1, pose.open)]
+    }
+
+    // The enamel insert sits inside the metal rim. Keep all the raised
+    // lettering and pins rigid as the panel behind them swells.
+    private func buildPlaque(_ kit: BagKit) {
+        kit.root.addChildNode(plaque)
+        func triangle(_ scale: CGFloat, _ thickness: CGFloat) -> SCNShape {
+            let p = NSBezierPath()
+            p.move(to: CGPoint(x: -0.076 * scale, y: 0.033 * scale))
+            p.line(to: CGPoint(x: 0.076 * scale, y: 0.033 * scale))
+            p.line(to: CGPoint(x: 0, y: -0.053 * scale))
+            p.close()
+            return Atelier.relief(p, depth: thickness, bevel: 0.001)
+        }
+        Atelier.add(triangle(1.19, 0.009), kit.trim, to: plaque, at: [0,0,-0.006])
+        Atelier.add(triangle(1, 0.007), kit.metal, to: plaque)
+        Atelier.add(triangle(0.88, 0.003), kit.edge, to: plaque, at: [0,0,0.004])
+        for (i, letter) in "PRADA".enumerated() {
+            let glyph = Atelier.initial(letter, height: 0.015, depth: 0.0025)
+            Atelier.add(glyph, kit.metal, to: plaque, at: [Float(i - 2) * 0.016,0.012,0.008])
+        }
+        for p: SIMD3<Float> in [[-0.06,0.025,0.006],[0.06,0.025,0.006],[0,-0.038,0.006]] {
+            let pin = SCNSphere(radius: 0.0031)
+            pin.segmentCount = 10
+            Atelier.add(pin, kit.metal, to: plaque, at: p)
+        }
     }
 
     // MARK: - Handle
@@ -148,7 +185,7 @@ final class Bonnie: BagDesign {
                 let t = Float(i) / 120 * 2 * .pi
                 let k = SIMD3<Float>(sin(t) + 2 * sin(2 * t), cos(t) - 2 * cos(2 * t), -sin(3 * t))
                 // Trefoil drawn in the plane of the gusset, its depth outward.
-                path.append(SIMD3(sx * (0.006 * k.z + 0.008), 0.0058 * k.y, 0.0058 * k.x))
+                path.append(SIMD3(sx * (0.009 * k.z + 0.014), 0.0075 * k.y, 0.0075 * k.x))
             }
             let knotMesh = S.tube(path, radii: Array(repeating: 0.0062, count: path.count), sides: 12)
             let knotNode = SCNNode(geometry: knotMesh.geometry())
@@ -161,7 +198,7 @@ final class Bonnie: BagDesign {
             // Two laces, one flaring out more than the other, each ending in a
             // little knot and a cut tip.
             let specs: [(len: Float, flare: Float, drift: Float, z: Float)] = [
-                (0.48, 0.055, 0.3, 0.008), (0.43, 0.04, 0.13, -0.01),
+                (0.501, 0.069, 0.19, 0.012), (0.48, 0.048, 0.072, -0.016),
             ]
             var meshes: [RawMesh] = [], knots: [RawMesh] = []
             for spec in specs {
@@ -170,7 +207,9 @@ final class Bonnie: BagDesign {
                 for i in 0...count {
                     let u = Float(i) / Float(count)
                     let s = u * spec.len
-                    let x = spec.flare * (1 - exp(-s / 0.07)) + spec.drift * s * s / spec.len
+                    let arch = spec.flare * sin(.pi * 0.86 * u)
+                    let turn = 0.026 * sin(5 * u + sx) * u * (spec.z > 0 ? 1 : -1)
+                    let x = 0.02 * (1 - exp(-s / 0.08)) + arch + spec.drift * s + turn
                     p.append([sx * x, -s, spec.z * (1 + 0.6 * u)])
                     // Cut to a point at the tip.
                     w.append(0.014 * (u > 0.97 ? max(0.15, 1 - (u - 0.97) / 0.03) : 1))
@@ -179,7 +218,7 @@ final class Bonnie: BagDesign {
                 var outs: [SIMD3<Float>] = []
                 for i in p.indices {
                     let t = simd_normalize(p[min(p.count - 1, i + 1)] - p[max(0, i - 1)])
-                    let twist = 0.7 * sin(Float(i) / Float(count) * 3.4 + spec.z * 200)
+                    let twist = 0.35 + 0.82 * sin(Float(i) / Float(count) * 3.4 + spec.z * 200)
                     let want = SIMD3<Float>(sx * cos(twist), 0, sin(twist))
                     outs.append(simd_normalize(want - simd_dot(want, t) * t))
                 }
@@ -243,20 +282,20 @@ enum BonnieShape {
     /// 17 cm high, 26 wide, 10 deep (1 unit = 30 cm).
     static let H: Float = 0.567
     static let beltY: Float = 0.567 - 0.086
-    static let knotY: Float = 0.37
+    static let knotY: Float = 0.401
     static let inset: Float = 0.012
     static let segments = 320
 
     // Belt.
-    static let beltW: Float = 0.036
-    static let beltT: Float = 0.0062
+    static let beltW: Float = 0.041
+    static let beltT: Float = 0.008
     // Handle and rings.
     static let handleTop: Float = 1.17
-    static let handleT: Float = 0.009
+    static let handleT: Float = 0.012
     static let ringX: Float = 0.404
     static let ringY: Float = 0.567 + 0.026
     static let ringR: Float = 0.026
-    static let ringPipe: Float = 0.0045
+    static let ringPipe: Float = 0.006
 
     static let zipHalf: Float = 0.385
     static let sliderClosed = SIMD3<Float>(-0.355, 0.567 + 0.0085, 0)
@@ -275,9 +314,9 @@ enum BonnieShape {
         let dMax: Float = 0.322, dTop: Float = 0.07
         var d = dTop + (dMax - dTop) * pow(max(0, 1 - f * f), 0.7)
         // Soft leather slumps: widest a third of the way up, narrower at the zip.
-        let w = 0.835 + 0.035 * sin(.pi * min(1, (t + 0.15) / 0.95)) - 0.03 * smoothstep(0.6, 1, t)
+        let w = 0.873 - 0.077 * smoothstep(0.08, 0.86, t) + 0.011 * smoothstep(0.92, 1, t)
             + 0.012 * sin(.pi * min(1, t / 0.85)) * s.full
-        var n = 4.2 - 1.6 * smoothstep(0.5, 1, t)
+        var n = 5.2 - 2.5 * smoothstep(0.5, 1, t)
         // The drawstring gathers the gussets in around the knot.
         var pinch: Float = 0.034 * exp(-pow((y - knotY) / 0.075, 2))
         var bulge: Float = 0.011 * (1 - smoothstep(0.7, 1, t))
@@ -321,13 +360,14 @@ enum BonnieShape {
     }
 
     /// How far the top of each gusset sits below the zip: rounded shoulders.
-    static let shoulderDrop: Float = 0.014
+    static let shoulderDrop: Float = 0.006
 
     /// Bends the finished shape: the shoulders round off, and as the zip
     /// opens the soft lips fall open and outward in the middle.
     static func deform(_ p: SIMD3<Float>, _ s: State) -> SIMD3<Float> {
         var q = p
         let ax = min(1, abs(p.x) / 0.41)
+        q.y += 0.006 * smoothstep(0.2, H, p.y) * (1 - ax * ax)
         q.y -= shoulderDrop * smoothstep(H - 0.07, H, p.y) * pow(ax, 6)
         if s.open > 0 {
             let k = smoothstep(H - 0.2, H + 0.01, p.y)
@@ -390,12 +430,16 @@ enum BonnieShape {
             for (cx, cy, a, len, wid, amp) in creases[sz > 0 ? 1 : 0] {
                 let dx = p.x - cx, dy = y - cy
                 let u = dx * cos(a) + dy * sin(a), v = -dx * sin(a) + dy * cos(a)
-                h += amp * exp(-(u * u) / (len * len) - (v * v) / (wid * wid))
+                h += 1.65 * amp * exp(-(u * u) / (len * len) - (v * v) / (wid * wid))
             }
-            // Raised overlay pieces at the lower corners.
+            // A diagonal hollow underneath each drawstring knot.
+            let fold = y - 0.334 - 0.68 * (abs(p.x) - 0.25)
+            h -= 0.009 * exp(-pow(fold / 0.028, 2)) * smoothstep(0.09, 0.31, abs(p.x))
+            h += 0.007 * exp(-pow((fold - 0.056) / 0.042, 2)) * smoothstep(0.12, 0.32, abs(p.x))
             // Small puckers just under the belt, where it gathers the leather.
             let pucker = sin(p.x * 46 + sz * 1.3) * sin(p.x * 17 - 0.6)
-            h += 0.0011 * pucker * exp(-pow((y - beltY + 0.04) / 0.02, 2))
+            h += 0.012 * pucker * exp(-pow((y - beltY + 0.054) / 0.055, 2))
+                * smoothstep(0.066, 0.225, abs(p.x))
             let rc = sqrt(pow(abs(p.x) - 0.44, 2) + y * y)
             h += 0.0012 * (1 - smoothstep(0.205, 0.218, rc))
             q.z += sz * panel * edge * h * (1 - smoothstep(0.85, 0.97, ax))
@@ -403,26 +447,8 @@ enum BonnieShape {
         return q
     }
 
-    /// Point on the outline of a section at a given x, on the front (sz > 0)
-    /// or back, before relief.
-    static func outlineZ(_ sec: Mesh.Section, _ x: Float) -> Float {
-        guard abs(x) < sec.w / 2 else { return 0 }
-        var lo: Float = 0.0001, hi: Float = .pi - 0.0001
-        for _ in 0..<40 {
-            let mid = (lo + hi) / 2
-            if sec.pinched(sec.point(mid)).x > x { lo = mid } else { hi = mid }
-        }
-        return sec.pinched(sec.point((lo + hi) / 2)).y
-    }
-
     static func panelPoint(_ x: Float, _ y: Float, _ sz: Float, _ s: State) -> SIMD3<Float> {
-        let sec = section(y, s)
-        var lo: Float = 0.0001, hi: Float = .pi - 0.0001
-        for _ in 0..<40 {
-            let mid = (lo + hi) / 2
-            if sec.pinched(sec.point(mid)).x > x { lo = mid } else { hi = mid }
-        }
-        let q = sec.pinched(sec.point((lo + hi) / 2))
+        let q = section(y, s).front(at: x)
         return relief([q.x, y, sz * q.y])
     }
 
@@ -575,7 +601,7 @@ enum BonnieShape {
 
         // Buckles on the front: the belt's tail runs out through the outer keeper.
         for sx: Float in [-1, 1] {
-            let bx = sx * 0.245
+            let bx = sx * 0.239
             let (tail, tailN) = run(bx, sx * 0.352, 1, layer: 1.5, count: 12)
             var widths = Array(repeating: beltW * 0.94, count: tail.count)
             widths[widths.count - 1] *= 0.5
@@ -586,7 +612,7 @@ enum BonnieShape {
             let along = simd_normalize(panelPoint(bx + 0.01, beltY, 1, s) - panelPoint(bx - 0.01, beltY, 1, s))
             let up = simd_normalize(simd_cross(n, along))
             let c = c0 + n * (beltT * 2 + 0.005)
-            let a: Float = 0.017, b: Float = 0.029, cr: Float = 0.006
+            let a: Float = 0.028, b: Float = 0.029, cr: Float = 0.005
             var frame: [SIMD3<Float>] = []
             let corners: [(Float, Float, Float)] = [(a - cr, b - cr, 0), (-a + cr, b - cr, .pi / 2),
                                                     (-a + cr, -b + cr, .pi), (a - cr, -b + cr, 1.5 * .pi)]
@@ -597,13 +623,14 @@ enum BonnieShape {
                 }
             }
             frame.append(frame[0])
-            metal.append(tube(frame, radii: Array(repeating: 0.0033, count: frame.count), sides: 10))
-            let bar = [c - up * (b - 0.001), c + up * (b - 0.001)]
+            metal.append(tube(frame, radii: Array(repeating: 0.0052, count: frame.count), sides: 10))
+            let roller = c + along * (sx * (a - 0.003))
+            let bar = [roller - up * (b - 0.001), roller + up * (b - 0.001)]
             metal.append(tube(bar, radii: [0.0026, 0.0026], sides: 8))
             // The prong lies along the tail, dipping to the belt.
-            let p1: SIMD3<Float> = c + along * (sx * a * 0.6) - n * 0.0012
-            let p2: SIMD3<Float> = c + along * (sx * (a + 0.004)) - n * 0.0028
-            let prong = [c, p1, p2]
+            let p1: SIMD3<Float> = c + n * 0.003
+            let p2: SIMD3<Float> = c - along * (sx * (a + 0.002))
+            let prong = [roller, p1, p2]
             metal.append(tube(prong, radii: [0.0021, 0.0021, 0.0017], sides: 8))
         }
 
@@ -626,7 +653,7 @@ enum BonnieShape {
             var pos: [SIMD3<Float>] = [], uv: [SIMD2<Float>] = []
             for k in 0...columns {
                 let x = -zipHalf - 0.012 + (2 * zipHalf + 0.024) * Float(k) / Float(columns)
-                let zo = outlineZ(top, x), zi = outlineZ(lining, x)
+                let zo = top.front(at: x).y, zi = lining.front(at: x).y
                 let closedOuter = SIMD3<Float>(x, H + 0.0016, sz * max(zo - 0.003, 0.0046))
                 let closedInner = SIMD3<Float>(x, H + 0.0026, sz * 0.0034)
                 let openOuter = SIMD3<Float>(x, H - 0.003, sz * (zi + 0.0012))
@@ -649,7 +676,7 @@ enum BonnieShape {
             let pitch = 2 * zipHalf / Float(count)
             for i in 0..<count {
                 let x = -zipHalf + (Float(i) + (sz > 0 ? 0.25 : 0.75)) * pitch
-                let zi = outlineZ(lining, x)
+                let zi = lining.front(at: x).y
                 let closedC = SIMD3<Float>(x, H + 0.0044, sz * 0.0011)
                 let openC = SIMD3<Float>(x, H + 0.0068, sz * max(zi - 0.0062, 0.001))
                 let c = closedC + (openC - closedC) * open
@@ -679,7 +706,7 @@ enum BonnieShape {
         let y0 = barY
         var right: [SIMD3<Float>] = []
         // Tail: lies against the inside of the strap, then curls under the bar.
-        let tailTop = barY + 0.05
+        let tailTop = barY + 0.076
         for i in 0...6 {
             let u = Float(i) / 6
             let x = (X - handleT - 0.0006) + (ringX - wrapR - (X - handleT - 0.0006)) * smoothstep(0.4, 1, u)
@@ -695,8 +722,8 @@ enum BonnieShape {
         var arch: [SIMD3<Float>] = []
         for i in 0...steps {
             let a = Float(i) / Float(steps) * .pi
-            let x = X * spow(cos(a), 0.82)
-            let y = y0 + (yTop - y0) * spow(sin(a), 0.56)
+            let x = X * cos(a)
+            let y = y0 + (yTop - y0) * spow(sin(a), 1.25)
             arch.append([x, y, 0])
         }
         // Mirror the right end for the left.
@@ -711,7 +738,7 @@ enum BonnieShape {
         // Narrower where it passes through the rings.
         let widths: [Float] = path.map { p in
             let near = 1 - smoothstep(barY + 0.012, barY + 0.06, p.y)
-            return 0.048 - 0.014 * near
+            return 0.054 - 0.019 * near
         }
         return (path, outs, widths)
     }

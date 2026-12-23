@@ -4,12 +4,12 @@ import simd
 /// Which bag is on the desk. The Birkin comes in its four classic sizes;
 /// the others are each their own model.
 enum BagStyle: String, CaseIterable, Identifiable {
-    case birkin25, birkin30, birkin35, birkin40, flap, ladyDior, tabby, bonnie
+    case birkin25, birkin30, birkin35, birkin40, flap, ladyDior, tabby, bonnie, leCity
 
     var id: String { rawValue }
 
     enum Family: String, CaseIterable, Identifiable {
-        case birkin, flap, ladyDior, tabby, bonnie
+        case birkin, flap, ladyDior, tabby, bonnie, leCity
         var id: String { rawValue }
         var name: String {
             switch self {
@@ -18,6 +18,7 @@ enum BagStyle: String, CaseIterable, Identifiable {
             case .ladyDior: "Lady Dior"
             case .tabby: "Tabby"
             case .bonnie: "Bonnie"
+            case .leCity: "Le City"
             }
         }
         /// What picking the family gives you.
@@ -28,6 +29,7 @@ enum BagStyle: String, CaseIterable, Identifiable {
             case .ladyDior: .ladyDior
             case .tabby: .tabby
             case .bonnie: .bonnie
+            case .leCity: .leCity
             }
         }
     }
@@ -39,11 +41,12 @@ enum BagStyle: String, CaseIterable, Identifiable {
         case .ladyDior: .ladyDior
         case .tabby: .tabby
         case .bonnie: .bonnie
+        case .leCity: .leCity
         }
     }
 
     /// Families shown in the picker (a family appears once its model is finished).
-    static let families: [Family] = [.birkin, .flap, .ladyDior, .tabby, .bonnie]
+    static let families: [Family] = Family.allCases
 
     static let birkinSizes: [BagStyle] = [.birkin25, .birkin30, .birkin35, .birkin40]
 
@@ -160,6 +163,7 @@ enum BagDesigns {
         case .ladyDior: LadyDior()
         case .tabby: Tabby()
         case .bonnie: Bonnie()
+        case .leCity: LeCity()
         }
     }
 }

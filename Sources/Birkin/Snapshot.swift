@@ -10,7 +10,8 @@ import UniformTypeIdentifiers
 enum Snapshot {
     static func runIfRequested(model: BagModel) -> Bool {
         if ProcessInfo.processInfo.environment["BIRKIN_BENCH"] != nil {
-            let rig = BagRig()
+            let style = BagStyle.with(id: ProcessInfo.processInfo.environment["BIRKIN_STYLE"])
+            let rig = BagRig(style: style)
             rig.apply(leather: Leather.all[0], texture: .togo, hardware: .gold)
             // BIRKIN_CHARM=<id> times it with a keychain hanging on.
             if let id = ProcessInfo.processInfo.environment["BIRKIN_CHARM"] { rig.setCharm(Charm.with(id: id)) }
@@ -22,7 +23,7 @@ enum Snapshot {
             }
             time("dust bag build") { _ = DustBag(around: rig.bag) }
             time("dust pose x120 (unwrapping)") { for i in 0..<120 { rig.setDust(Float(i) / 120, drape: 0.1) } }
-            time("rig init") { _ = BagRig() }
+            time("rig init") { _ = BagRig(style: style) }
             time("leather change with new drape") { rig.apply(leather: Leather.all[0], texture: .swift, hardware: .gold) }
             time("pose x120 (opening)") { for i in 0..<120 { rig.pose(open: Float(i) / 119, lockAngle: 0, clocheAngle: 0, roll: 0) } }
             time("pose x120 (idle)") { for _ in 0..<120 { rig.pose(open: 1, lockAngle: 0, clocheAngle: 0, roll: 0) } }
@@ -153,10 +154,16 @@ enum Snapshot {
             }
             let look = env["BIRKIN_LOOK"].map { $0.split(separator: ",").compactMap { Float($0) } }
             let zoom = CGFloat(Double(env["BIRKIN_ZOOM"] ?? "") ?? 1)
+            // Pose the same rig throughout the sequence, including reversals,
+            // so snapshots also exercise the widget's persistent morph targets.
+            let rig = BagRig(style: style, texture: texture)
+            rig.apply(leather: leather, texture: texture, hardware: .gold)
+            rig.setCharm(Charm.with(id: env["BIRKIN_CHARM"]))
+            let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
+            renderer.scene = rig.scene
+            renderer.pointOfView = rig.camera
+            if let look, look.count == 3 { rig.camera.camera?.fieldOfView /= zoom }
             for (name, yaw, open) in views {
-                let rig = BagRig(style: style, texture: texture)
-                rig.apply(leather: leather, texture: texture, hardware: .gold)
-                rig.setCharm(Charm.with(id: env["BIRKIN_CHARM"]))
                 rig.pivot.simdOrientation = simd_quatf(angle: yaw, axis: [0, 1, 0])
                 // Handles where they settle in the app as the bag opens.
                 var p = BagPhysics()
@@ -169,12 +176,8 @@ enum Snapshot {
                     rig.camera.look(at: SCNVector3(target))
                     rig.camera.camera?.fieldOfView = 4.2
                 }
-                let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
-                renderer.scene = rig.scene
-                renderer.pointOfView = rig.camera
                 if let look, look.count == 3 {
                     rig.camera.look(at: SCNVector3(look[0], look[1], look[2]))
-                    rig.camera.camera?.fieldOfView /= zoom
                 }
                 let k = CGFloat(Double(env["BIRKIN_SNAPSHOT_SCALE"] ?? "") ?? 1)
                 let size = closeup ? CGSize(width: 900, height: 900) : CGSize(width: 800 * k, height: 760 * k)

@@ -1,13 +1,12 @@
 import SceneKit
 import simd
 
-/// Lady Dior, medium (24 × 20 × 11 cm).
+/// Lady Dior, medium (24 × 21 × 12 cm).
 ///
 /// A structured box with rounded, piped edges, covered in cannage: lambskin
-/// topstitched in a square-diamond lattice so every cell puffs into a cushion,
-/// with a small metal bead where the stitch lines cross. Two rigid arched
-/// handles hang from round rings on short tabs; a cluster of plain metal
-/// charms swings from the front right ring. The top closes with a zip that
+/// topstitched in a square-diamond lattice so every cell puffs into a cushion.
+/// Rolled handles hang from oval eyelets. Layered D.I.O.R.
+/// pendants swing from the front right ring. The top closes with a zip that
 /// parts when the bag opens.
 final class LadyDior: BagDesign {
     let hangTop: Float = LDShape.handleTop + 0.018
@@ -38,6 +37,7 @@ final class LadyDior: BagDesign {
         let zip = LDZip(materials: [kit.trim, kit.interior, kit.metal])
         kit.root.addChildNode(zip.node)
         self.zipTop = zip
+        pose(BagPose())
     }
 
     func pose(_ pose: BagPose) {
@@ -69,19 +69,15 @@ final class LadyDior: BagDesign {
         let upper = BlendedMesh(body.closed, body.open, materials: [kit.leather, kit.interior])
         kit.root.addChildNode(upper.node)
         blended.append(upper)
-        ringTravel = LDShape.outline(LDShape.H, open: 1).hd - LDShape.outline(LDShape.H, open: 0).hd
+        ringTravel = LDShape.ringZ(open: 1) - LDShape.ringZ(open: 0)
     }
 
-    /// Topstitching along every lattice line, and a bead where they cross.
+    /// Crossed diagonal and paired square rows of topstitching.
     private func buildCannage(_ kit: BagKit) {
         let (closed, open) = LDShape.cannageStitches()
         let stitches = BlendedMesh(closed, open, materials: [kit.thread])
         kit.root.addChildNode(stitches.node)
         blended.append(stitches)
-        let (bc, bo) = LDShape.beads()
-        let beads = BlendedMesh(bc, bo, materials: [kit.metal])
-        kit.root.addChildNode(beads.node)
-        blended.append(beads)
     }
 
     /// Leather-covered piping round the top, down each corner and round the base.
@@ -134,30 +130,37 @@ final class LadyDior: BagDesign {
     // MARK: - Handles
 
     private func buildHandles(_ kit: BagKit) {
-        let ringGeometry = SCNTorus(ringRadius: CGFloat(LDShape.ringR), pipeRadius: CGFloat(LDShape.ringPipe))
-        ringGeometry.ringSegmentCount = 48
-        ringGeometry.pipeSegmentCount = 14
-        ringGeometry.materials = [kit.metal]
-
         for (group, arc, side) in [(frontHandle, frontArc, Float(1)), (backHandle, backArc, Float(-1))] {
-            let zr = side * LDShape.ringZ(open: 0)
-            let barTop = LDShape.ringY + LDShape.ringR
-            arc.simdPosition = [0, barTop, zr]
-            let handle = SCNNode(geometry: LDShape.handle(side: side).geometry())
-            handle.geometry?.materials = [kit.handleLeather]
-            handle.simdPosition = -arc.simdPosition
-            arc.addChildNode(handle)
+            let z = side * LDShape.ringZ(open: 0)
+            let pivot = LDShape.ringY + LDShape.ringR
+            arc.simdPosition = [0, pivot, z]
             group.addChildNode(arc)
-            for x: Float in [-LDShape.ringX, LDShape.ringX] {
-                let ring = SCNNode(geometry: ringGeometry)
-                ring.simdPosition = [x, LDShape.ringY, zr]
-                ring.simdEulerAngles = [.pi / 2, 0, 0]
-                group.addChildNode(ring)
-                // The tab holding the ring rides on the panel, so it follows the mouth itself.
-                let tab = BlendedMesh(LDShape.tab(x: x, side: side, open: 0), LDShape.tab(x: x, side: side, open: 1),
-                                      materials: [kit.trim])
-                kit.root.addChildNode(tab.node)
-                blended.append(tab)
+            let arch = LDShape.handle()
+            Atelier.add(arch.geometry(), kit.handleLeather, to: arc)
+
+            for x in [-LDShape.ringX, LDShape.ringX] {
+                // Broad polished escutcheon on the panel, with a dark recessed bore.
+                let at = SIMD3<Float>(x, LDShape.ringY - LDShape.ringR, z)
+                let surround = SCNTube(innerRadius: 0.024, outerRadius: 0.056, height: 0.012)
+                surround.radialSegmentCount = 44
+                let eye = Atelier.add(surround, kit.metal, to: group, at: at)
+                eye.simdScale.z = 0.735
+                eye.simdEulerAngles.x = .pi / 2
+                let lip = Atelier.oval(at + SIMD3(0,0,side * 0.006), 0.054, 0.039, wire: 0.003)
+                Atelier.add(lip.geometry(), kit.metal, to: group)
+                let bore = SCNCylinder(radius: 0.024, height: 0.004)
+                let insert = Atelier.add(bore, kit.interior, to: group, at: at)
+                insert.simdScale.z = 0.72
+                insert.simdEulerAngles.x = .pi / 2
+
+                // The upper eye is inset into the flattened end of the handle.
+                let foot = Atelier.tongue(width: 0.077, above: 0.071, below: 0.04, thickness: 0.037, flare: -0.014)
+                Atelier.add(foot, kit.handleLeather, to: arc, at: [x,0,0])
+                let ferrule = Atelier.oval([x,0,side * 0.021], 0.018, 0.018, wire: 0.006)
+                Atelier.add(ferrule.geometry(), kit.metal, to: arc)
+                let link = Atelier.oval(.zero, 0.039, LDShape.ringR, wire: 0.008)
+                let connector = Atelier.add(link.geometry(), kit.metal, to: group, at: [x,LDShape.ringY,z])
+                connector.simdEulerAngles.y = .pi / 2 - 0.13
             }
             kit.root.addChildNode(group)
         }
@@ -165,53 +168,30 @@ final class LadyDior: BagDesign {
 
     // MARK: - Charms
 
-    /// Plain geometric metal charms on a split ring, hooked to the front right handle ring.
+    /// The large O lies against a round leather pad. The other three letters
+    /// overlap it, hung on their own links so they can swing independently.
     private func buildCharms(_ kit: BagKit) {
-        let ringAngle: Float = -0.75
-        charmPivot.simdPosition = [LDShape.ringX + LDShape.ringR * cos(ringAngle),
-                                   LDShape.ringY + LDShape.ringR * sin(ringAngle),
-                                   LDShape.ringZ(open: 0)]
+        charmPivot.simdPosition = [LDShape.ringX, LDShape.ringY - LDShape.ringR, LDShape.ringZ(open: 0) + 0.034]
         frontHandle.addChildNode(charmPivot)
-
-        let split = SCNTorus(ringRadius: 0.0125, pipeRadius: 0.0021)
-        split.ringSegmentCount = 36
-        split.pipeSegmentCount = 10
-        split.materials = [kit.metal]
-        let splitNode = SCNNode(geometry: split)
-        splitNode.simdPosition = [0, -0.0105, 0]
-        splitNode.simdEulerAngles = [0, 0, .pi / 2]
-        charmPivot.addChildNode(splitNode)
-
-        let link = SCNTorus(ringRadius: 0.0055, pipeRadius: 0.0016)
-        link.ringSegmentCount = 20
-        link.pipeSegmentCount = 8
-        link.materials = [kit.metal]
-
-        // (width, height, superellipse n, drop, depth offset, rest spread, how much it lags the ring)
-        let specs: [(Float, Float, Float, Float, Float, Float, Float)] = [
-            (0.056, 0.056, 2, 0.0, 0.0, -0.5, 0.45),
-            (0.026, 0.07, 6, 0.028, 0.008, -0.1, 0.8),
-            (0.036, 0.058, 2, 0.01, 0.016, 0.22, 0.6),
-            (0.036, 0.036, 2, 0.0, 0.024, 0.58, 1.0),
+        Atelier.add(Atelier.oval([0,-0.036,0], 0.043, 0.043, wire: 0.005).geometry(),
+                    kit.metal, to: charmPivot)
+        let backing = SCNCylinder(radius: 0.092, height: 0.009)
+        backing.radialSegmentCount = 48
+        Atelier.add(backing, kit.trim, to: charmPivot, at: [0,-0.165,-0.008]).simdEulerAngles.x = .pi / 2
+        let letters: [(Character, Float, Float, Float, Float)] = [
+            ("O", 0.035, 0.024, 0.2, 0.144), ("R", 0.51, 0.025, 0.65, 0.096),
+            ("D", -0.49, 0.024, 0.43, 0.089), ("I", -0.08, 0.032, 0.95, 0.112)
         ]
-        for (w, h, n, drop, dz, spread, follow) in specs {
+        for (i, spec) in letters.enumerated() {
+            let (letter, spread, drop, follow, height) = spec
             let pivot = SCNNode()
-            pivot.simdPosition = [0, -0.021, dz - 0.004]
+            pivot.simdPosition = [0.033 * sin(spread), -0.072, Float(i) * 0.009 + 0.002]
             charmPivot.addChildNode(pivot)
-            var y: Float = -0.004
-            for _ in 0..<(1 + Int(drop / 0.0095)) {
-                let l = SCNNode(geometry: link)
-                l.simdPosition = [0, y, 0]
-                l.simdEulerAngles = [0, .pi / 2, .pi / 2]
-                pivot.addChildNode(l)
-                y -= 0.0095
-            }
-            let plate = SCNNode(geometry: LDShape.charmPlate(w: w, h: h, n: n, thick: 0.0062))
-            plate.geometry?.materials = [kit.metal, kit.metal]
-            plate.simdPosition = [0, y + 0.0045 - 0.0035 - h / 2, 0]
-            // Each sits at its own slight angle, so they catch the light differently.
-            plate.simdEulerAngles = [.pi / 2 - 0.12 * dz / 0.008, 0, 0]
-            pivot.addChildNode(plate)
+            let link = Atelier.oval([0,-drop / 2,0], 0.008, drop / 2 + 0.005, wire: 0.003)
+            Atelier.add(link.geometry(), kit.metal, to: pivot)
+            let initial = Atelier.initial(letter, height: CGFloat(height), depth: 0.008)
+            let charm = Atelier.add(initial, kit.metal, to: pivot, at: [0,-drop - height / 2,0])
+            charm.simdEulerAngles = [0, 0.13 * spread, -0.43 * spread]
             charms.append((pivot, spread, follow))
         }
     }
@@ -235,7 +215,7 @@ final class LadyDior: BagDesign {
 
 /// The bag's geometry, as pure functions of height and (closed 0 … open 1).
 enum LDShape {
-    static let H: Float = 0.667
+    static let H: Float = 0.7
     /// Height of the base roundover.
     static let rb: Float = 0.022
     /// Below this the shape doesn't change as the bag opens.
@@ -243,21 +223,20 @@ enum LDShape {
     static let pipeBaseY: Float = 0.0065
     static let rimW: Float = 0.013
 
-    // Cannage: stitch lines at ±45°, 3.3 cm apart, cushions ~4 mm proud.
-    static let pitch: Float = 0.1
-    static let puff: Float = 0.0125
-    static let latticeY: Float = 0.334
+    // Cannage: stitch lines at ±45°, 2.85 cm apart, cushions ~4 mm proud.
+    static let pitch: Float = 0.095
+    static let puff: Float = 0.014
+    static let latticeY: Float = 0.35
     static let topBand: Float = 0.036
 
     // Handles.
     static let ringX: Float = 0.2
-    static let ringR: Float = 0.019
-    static let ringPipe: Float = 0.0038
-    static let ringY: Float = H + 0.03
-    static let handleTop: Float = 0.985
-    static let charmTilt: Float = -0.46
+    static let ringR: Float = 0.051
+    static let ringY: Float = H - 0.005
+    static let handleTop: Float = 1.014
+    static let charmTilt: Float = -0.135
 
-    static func ringZ(open o: Float) -> Float { outline(H, open: o).hd + 0.001 }
+    static func ringZ(open o: Float) -> Float { outline(ringY - ringR, open: o).hd + 0.015 }
 
     struct Outline {
         var hw: Float, hd: Float, r: Float, bulge: Float, pinch: Float
@@ -271,8 +250,8 @@ enum LDShape {
         let t = min(1, max(0, (yy - 0.03) / (H - 0.03)))
         let taper = pow(t, 1.2)
         let mouth = pow(smoothstep(split, H, yy), 1.7)
-        let hw = 0.4 - 0.008 * t - 0.012 * o * mouth - e
-        let hd = 0.1835 - 0.104 * taper + 0.085 * o * mouth - e
+        let hw = 0.392 - 0.012 * t - 0.012 * o * mouth - e
+        let hd = 0.19 - 0.058 * taper + 0.062 * o * mouth - e
         let r = max(0.009, 0.034 - e * 0.95)
         let pinch = 0.03 * pow(smoothstep(0.28, H, yy), 1.5) * (1 - 0.85 * o)
         let bulge = 0.0065 * smoothstep(0.0, 0.07, yy) * (1 - 0.5 * smoothstep(0.4, H, yy))
@@ -374,13 +353,22 @@ enum LDShape {
             let soft = sqrt(d * d + rc * rc) - rc
             let top = sqrt(pitch * pitch / 4 + rc * rc) - rc
             let k = min(1, soft / top)
-            return 1 - pow(1 - k, 2.1)
+            return 1 - pow(1 - k, 2.65)
         }
         let seam = seamDistance(panel: panel, a: a, y: y)
         let fade = smoothstep(0.003, 0.03, seam)
             * smoothstep(0.022, 0.05, y)
             * (1 - smoothstep(H - topBand - 0.022, H - topBand + 0.004, y))
-        return pillow(p) * pillow(q) * fade
+        let step = pitch * 1.4142135
+        func channel(_ x: Float) -> Float {
+            let d = abs(x - step * (x / step).rounded())
+            // The narrow padded welt between the parallel stitch lines.
+            let welt = 0.28 * (1 - smoothstep(0, 0.011, d))
+            return welt + 0.97 * smoothstep(0.007, 0.018, d)
+        }
+        let d = hypot((abs(a) - ringX) / 0.058, (y - ringY + ringR) / 0.042)
+        let seat: Float = panel < 2 ? smoothstep(0.85, 1.3, d) : 1
+        return min(pillow(p), pillow(q)) * channel(a + step / 2) * channel(y - latticeY) * fade * seat
     }
 
     /// Point on the quilted surface (lifted by `lift`) and its normal.
@@ -548,6 +536,28 @@ enum LDShape {
         let yLo: Float = 0.045, yHi = H - topBand - 0.012
         let c0 = pitch * 1.4142135
         for panel in 0..<4 {
+            // The diamond points land halfway along each side of a square.
+            for k in -3...3 {
+                for offset: Float in [-0.011, 0.011] {
+                    let c = Float(k) * c0 + offset
+                    let column = c - c0 / 2
+                    var vertical = [(Float, Float)](), horizontal = [(Float, Float)]()
+                    for i in 0...160 {
+                        let y = yLo + Float(i) / 160 * (yHi - yLo)
+                        let x = Float(i - 80) * 0.005
+                        if seamDistance(panel: panel, a: column, y: y) > 0.016 {
+                            vertical.append((column, y))
+                        }
+                        let row = latticeY + c
+                        if row >= yLo && row <= yHi && seamDistance(panel: panel, a: x, y: row) > 0.016 {
+                            horizontal.append((x, row))
+                        }
+                    }
+                    for run in [horizontal, vertical] where run.count > 1 {
+                        runs.append(Run(panel: panel, pts: run))
+                    }
+                }
+            }
             for family in 0..<2 {
                 for k in -14...14 {
                     let c = Float(k) * c0
@@ -593,61 +603,6 @@ enum LDShape {
             }
         }
         return (closed, open)
-    }
-
-    /// A small domed bead at every crossing of the lattice.
-    static func beads() -> (RawMesh, RawMesh) {
-        var closed = RawMesh(pos: [], nrm: [], uv: [], elements: [[]])
-        var open = closed
-        let half = pitch * 0.70710677
-        let dome = domeMesh(radius: 0.0052, height: 0.0034)
-        for panel in 0..<4 {
-            for i in -14...14 {
-                for j in -14...14 {
-                    let a = Float(i - j) * half, b = Float(i + j) * half
-                    let y = b + latticeY
-                    guard y > 0.05, y < H - topBand - 0.01,
-                          seamDistance(panel: panel, a: a, y: y) > 0.02 else { continue }
-                    for (o, target) in [(Float(0), 0), (1, 1)] {
-                        let (p, n) = surface(panel: panel, a: a, y: y, open: o, lift: -0.0008)
-                        let rot = simd_quatf(from: [0, 1, 0], to: n)
-                        var m = dome
-                        m.pos = m.pos.map { p + rot.act($0) }
-                        m.nrm = m.nrm.map { rot.act($0) }
-                        if target == 0 { append(&closed, m) } else { append(&open, m) }
-                    }
-                }
-            }
-        }
-        return (closed, open)
-    }
-
-    static func domeMesh(radius: Float, height: Float) -> RawMesh {
-        var m = RawMesh(pos: [], nrm: [], uv: [], elements: [[]])
-        let sides = 10, rings = 4
-        m.pos.append([0, height, 0]); m.nrm.append([0, 1, 0]); m.uv.append([0, 0])
-        for r in 1...rings {
-            let phi = Float(r) / Float(rings) * .pi / 2
-            for s in 0..<sides {
-                let th = Float(s) / Float(sides) * 2 * .pi
-                let p = SIMD3<Float>(radius * sin(phi) * cos(th), height * cos(phi), radius * sin(phi) * sin(th))
-                m.pos.append(p)
-                m.nrm.append(simd_normalize(SIMD3(p.x / (radius * radius), p.y / (height * height), p.z / (radius * radius))))
-                m.uv.append([0, 0])
-            }
-        }
-        var idx: [UInt32] = []
-        for s in 0..<sides { idx += [0, UInt32(1 + s), UInt32(1 + (s + 1) % sides)] }
-        for r in 0..<(rings - 1) {
-            for s in 0..<sides {
-                let a = UInt32(1 + r * sides + s), b = UInt32(1 + r * sides + (s + 1) % sides)
-                let c = a + UInt32(sides), d = b + UInt32(sides)
-                idx += [a, c, b, b, c, d]
-            }
-        }
-        Mesh.orient(&idx, m.pos, normals: m.nrm)
-        m.elements = [idx]
-        return m
     }
 
     static func append(_ m: inout RawMesh, _ other: RawMesh, element: Int = 0) {
@@ -711,88 +666,18 @@ enum LDShape {
         return m
     }
 
-    /// One rigid rolled handle: an arch between two rings, each end flattened
-    /// into a strap folded round the top of its ring.
-    static func handle(side: Float) -> RawMesh {
-        let zr = side * ringZ(open: 0)
-        let barTop = ringY + ringR
-        let rho = ringPipe + 0.0033
-        let legTop = barTop + 0.034
-        var path: [SIMD3<Float>] = []
-        var flat: [Float] = []
-        // Left end: the tail behind the ring, round under the bar, up the leg.
-        func end(_ x: Float) -> [SIMD3<Float>] {
-            var p: [SIMD3<Float>] = [[x, barTop + 0.02, zr - side * rho], [x, barTop + 0.008, zr - side * rho]]
-            for i in 0...12 {
-                let phi = Float(i) / 12 * .pi
-                p.append([x, barTop - rho * sin(phi), zr - side * rho * cos(phi)])
-            }
-            for i in 1...6 { p.append([x, barTop + Float(i) / 6 * (legTop - barTop), zr + side * rho]) }
-            return p
+    /// Rolled arch in local hinge coordinates with a short vertical leg.
+    static func handle() -> RawMesh {
+        let height = handleTop - ringY - ringR
+        var path: [SIMD3<Float>] = [[-ringX,0.024,0]]
+        for i in 0...64 {
+            let angle = Float(i) * .pi / 64
+            let y = 0.07 + (height - 0.07) * sin(angle)
+            path.append([-ringX * cos(angle), y, 0])
         }
-        let left = end(-ringX)
-        path += left
-        flat += Array(repeating: 0, count: left.count)
-        let steps = 48
-        for i in 1..<steps {
-            let a = Float.pi * (1 - Float(i) / Float(steps))
-            let x = ringX * spow(cos(a), 0.82)
-            let y = legTop + (handleTop - legTop) * spow(sin(a), 0.6)
-            path.append([x, y, zr + side * rho])
-            flat.append(1)
-        }
-        let right = Array(end(ringX).reversed())
-        path += right
-        flat += Array(repeating: 0, count: right.count)
-        // Round along the arch, flattening into a strap down the leg and round the ring.
-        let round = path.indices.map { i -> Float in
-            if flat[i] > 0 { return 1 }
-            let onLeg = abs(path[i].z - zr - side * rho) < 1e-4
-            return onLeg ? smoothstep(barTop + 0.01, legTop, path[i].y) : 0
-        }
-        let wide = round.map { 0.0105 + (0.0165 - 0.0105) * $0 }
-        let thin = round.map { 0.0028 + (0.0165 - 0.0028) * $0 }
-        return sweep(path, wide: wide, thin: thin, sides: 20, normal: [1, 0, 0])
-    }
-
-    /// The short tab sewn to the panel that holds a handle ring.
-    static func tab(x: Float, side: Float, open o: Float) -> RawMesh {
-        let zr = side * ringZ(open: o)
-        let barBottom = ringY - ringR
-        let rho = ringPipe + 0.0032
-        var path: [SIMD3<Float>] = []
-        let panel = side > 0 ? 0 : 1
-        for i in 0...5 {
-            let y = H - 0.026 + Float(i) / 5 * 0.024
-            let (p, n) = base(panel: panel, a: x, y: y, open: o)
-            path.append(p + n * 0.0031)
-        }
-        path.append([x, barBottom - 0.004, zr + side * rho])
-        for i in 0...12 {
-            let phi = Float(i) / 12 * .pi
-            path.append([x, barBottom + rho * sin(phi), zr + side * rho * cos(phi)])
-        }
-        path.append([x, barBottom - 0.012, zr - side * rho])
-        return sweep(path, wide: Array(repeating: 0.0105, count: path.count),
-                     thin: Array(repeating: 0.0028, count: path.count), sides: 14, normal: [1, 0, 0])
-    }
-
-    // MARK: Charms
-
-    /// A flat metal plate with softly bevelled edges, face towards +y (rotate to face out).
-    static func charmPlate(w: Float, h: Float, n: Float, thick t: Float) -> SCNGeometry {
-        // Quarter-round bevel all round, so the polished edge catches the light.
-        let b = t * 0.5
-        var profile: [(Float, Float)] = []
-        for i in 0...5 {
-            let ang = Float(i) / 5 * .pi / 2
-            profile.append((-t / 2 + b * (1 - cos(ang)), b * (1 - sin(ang))))
-        }
-        for (y, inset) in profile.reversed() { profile.append((-y, inset)) }
-        profile.sort { $0.0 < $1.0 }
-        return Mesh.loft(profile.map { y, inset in
-            Mesh.Section(y: y, w: w - 2 * inset, d: h - 2 * inset, n: n)
-        }, segments: 64)
+        path.append([ringX,0.024,0])
+        let radii = path.map { 0.028 + 0.005 * smoothstep(0.03, 0.11, $0.y) }
+        return sweep(path, wide: radii, thin: radii.map { $0 * 0.8 }, sides: 24, normal: [1,0,0])
     }
 }
 
@@ -800,25 +685,23 @@ enum LDShape {
 
 /// The zip across the top: two tapes meeting over the mouth, with gold teeth.
 /// When the bag opens the back tape stands up and leans out, the front one
-/// drops inside, and the lining shows between them. Rebuilt only while opening.
+/// drops inside, and the lining shows between them. Five poses describe the rotation.
 final class LDZip {
     let node = SCNNode()
-    private let materials: [SCNMaterial]
-    private let closedRing: [SIMD2<Float>]
-    private let openRing: [SIMD2<Float>]
-    private var last: SIMD2<Float> = [-1, -1]
+    private let tapes: KeyedMesh
     private let slider = SCNNode()
 
     init(materials: [SCNMaterial]) {
-        self.materials = materials
         let rimW: Float = LDShape.rimW
         func inner(_ o: Float) -> [SIMD2<Float>] {
             let ring = LDShape.baseRing(LDShape.H, open: o)
             let n = LDShape.ringNormals(ring)
             return ring.indices.map { ring[$0] - n[$0] * rimW }
         }
-        closedRing = inner(0)
-        openRing = inner(1)
+        let closed = inner(0), opened = inner(1)
+        let keys = (0...4).map { Self.key(Float($0) / 4, closed, opened) }
+        tapes = KeyedMesh(keys.map { $0.0 }, frames: keys.map { $0.1 }, materials: materials)
+        node.addChildNode(tapes.node)
         let metal = materials[2]
         let body = SCNBox(width: 0.028, height: 0.007, length: 0.015, chamferRadius: 0.003)
         body.chamferSegmentCount = 4
@@ -835,8 +718,13 @@ final class LDZip {
     }
 
     func set(open: Float, mouth: Float) {
-        guard abs(open - last.x) > 1e-4 || abs(mouth - last.y) > 1e-4 else { return }
-        last = [open, mouth]
+        tapes.set(mouth)
+        slider.simdTransform = tapes.frame
+        slider.simdPosition.x -= 0.58 * (1 - smoothstep(0, 0.3, open))
+    }
+
+    private static func key(_ mouth: Float, _ closedRing: [SIMD2<Float>], _ openRing: [SIMD2<Float>])
+        -> (RawMesh, simd_float4x4) {
         let s = mouth
         let ring = zip(closedRing, openRing).map { $0 + ($1 - $0) * mouth }
         let n = LDShape.segments
@@ -855,13 +743,10 @@ final class LDZip {
                 }
             }
         }
-        let g = mesh.geometry()
-        g.materials = materials
-        node.geometry = g
-        if let (p, nn) = sliderAt {
-            slider.simdPosition = p + nn * 0.004
-            slider.simdOrientation = simd_quatf(from: [0, 1, 0], to: nn)
-        }
+        let (p, nn) = sliderAt!
+        var frame = simd_float4x4(simd_quatf(from: [0,1,0], to: nn))
+        frame.columns.3 = SIMD4(p + nn * 0.004, 1)
+        return (mesh, frame)
     }
 
     /// One zip tape from the rim to the middle, folded by `theta` about its hinge.
@@ -918,11 +803,9 @@ final class LDZip {
         if keep.count > 2 {
             let path = keep.map { edge[$0] - edgeDir[$0] * 0.0008 + edgeN[$0] * 0.0004 }
             let normals = keep.map { edgeN[$0] }
-            var length: Float = 0
-            for i in 1..<path.count { length += simd_distance(path[i], path[i - 1]) }
             teeth = Mesh.stitchesMesh(along: path, normals: normals, spacing: 0.0055, length: 0.0068,
                                       width: 0.0036, height: 0.0024, slant: .pi / 2,
-                                      count: max(1, Int(length / 0.0055)))
+                                      count: 132)
         }
         let base = UInt32(m.pos.count)
         m.pos += teeth.pos; m.nrm += teeth.nrm; m.uv += teeth.uv

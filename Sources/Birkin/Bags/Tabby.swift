@@ -3,7 +3,7 @@ import simd
 
 /// The pillow shoulder bag, 26 cm (about 26.7 × 14.6 × 7.6 cm with the puff):
 /// a soft box of padded nappa, a fat cushion of a flap folding over the top
-/// and down the front, a magnetic snap under it, a plain metal bar plaque on
+/// and down the front, a magnetic snap under it, a leather-wrapped C on
 /// the flap, and a short padded strap clipped to rings on the side gussets.
 ///
 /// Opening: the magnet lets go, the cushion lifts and unrolls back behind the
@@ -20,23 +20,36 @@ final class Tabby: BagDesign {
     private var bodyParts: [BlendedMesh] = []
     private var flapParts: [BlendedMesh] = []
     private let flap = SCNNode()
+    private let strap = SCNNode()
+    private let strapAxis = SIMD3<Float>(0, TabbyShape.ringTop(1).y, 0)
     private let plaque = SCNNode()
-    private let turnPiece = SCNNode()
+    private let snap = SCNNode()
+    private let snapDepth = [TabbyShape.State.closed, .open, .full].map {
+        TabbyShape.frontZ(x: 0, y: TabbyShape.snapY, $0)
+    }
     private var plaqueFrames: [simd_float4x4] = []
 
     func build(_ kit: BagKit) {
         buildBody(kit)
         buildFlap(kit)
         buildStrap(kit)
+        pose(BagPose())
     }
 
     func pose(_ pose: BagPose) {
         let a = pose.open
         let lift = smoothstep(0.04, 0.62, a)
         let mouth = smoothstep(0.4, 1, a)
+        // Let the handle swing forward on both clips before the flap passes
+        // between them. The hangtag stays on the stationary gusset ring.
+        let swing = simd_quatf(angle: 0.58 * smoothstep(0.04, 0.38, a), axis: [1, 0, 0])
+        strap.simdOrientation = swing
+        strap.simdPosition = strapAxis - swing.act(strapAxis)
         // The magnet lets go with a small pop before the flap rises.
         let pop = smoothstep(0, 0.08, a) * (1 - smoothstep(0.08, 0.3, a))
         for part in bodyParts { part.set(mouth, full: pose.full) }
+        snap.simdPosition.z = snapDepth[0] + (snapDepth[1] - snapDepth[0]) * mouth
+            + (snapDepth[2] - snapDepth[0]) * pose.full
         let bend = 4 * lift * (1 - lift)
         for part in flapParts { part.set(lift, full: bend) }
         flap.simdPosition = TabbyShape.hinge + SIMD3(0, 0.004 * pop, -TabbyShape.hingeSpread * mouth + 0.006 * pop)
@@ -45,8 +58,6 @@ final class Tabby: BagDesign {
         let rise = min(0, pose.flapFlex) * 0.6 - 0.2 * pose.full
         flap.simdEulerAngles = [rise * (1 - lift), 0, 0]
         plaque.simdTransform = TabbyShape.blendFrame(plaqueFrames, lift)
-        // The turn-piece swings upright to release.
-        turnPiece.simdEulerAngles = [0, 0, .pi / 2 * smoothstep(0, 0.1, a)]
     }
 
     // MARK: - Body
@@ -60,6 +71,13 @@ final class Tabby: BagDesign {
         let body = BlendedMesh(meshes[0], meshes[1], full: meshes[2], materials: [kit.leather, kit.interior])
         kit.root.addChildNode(body.node)
         bodyParts.append(body)
+
+        // Inside, a soft zip divider splits the two compartments.
+        let divider = SCNBox(width: 0.77, height: 0.251, length: 0.021, chamferRadius: 0.009)
+        Atelier.add(divider, kit.flapInterior, to: kit.root, at: [0,0.259,0])
+        let teeth = Mesh.stitches(along: [[-0.37,0.385,0],[0.37,0.385,0]], normals: [[0,1,0],[0,1,0]],
+                                  spacing: 0.007, length: 0.009, width: 0.004, height: 0.003, slant: .pi / 2)
+        Atelier.add(teeth, kit.metal, to: kit.root)
 
         // Front and back panels are set into a gusset that runs down one side,
         // under the base and up the other: a rolled seam all round, with a row
@@ -92,22 +110,22 @@ final class Tabby: BagDesign {
         bodyParts.append(lip)
 
         // The magnetic snap: a domed disc on the front panel, under the flap.
-        let snapY = TabbyShape.flapEndY + 0.045
-        let snapZ = TabbyShape.frontZ(x: 0, y: snapY, .closed)
+        let snapY = TabbyShape.snapY
+        kit.root.addChildNode(snap)
         let disc = SCNCylinder(radius: 0.017, height: 0.005)
         disc.radialSegmentCount = 40
         disc.materials = [kit.metal]
         let discNode = SCNNode(geometry: disc)
-        discNode.simdPosition = [0, snapY, snapZ + 0.002]
+        discNode.simdPosition = [0, snapY, 0.002]
         discNode.simdEulerAngles = [.pi / 2, 0, 0]
-        kit.root.addChildNode(discNode)
+        snap.addChildNode(discNode)
         let boss = SCNSphere(radius: 0.009)
         boss.segmentCount = 20
         boss.materials = [kit.metal]
         let bossNode = SCNNode(geometry: boss)
-        bossNode.simdPosition = [0, snapY, snapZ + 0.005]
+        bossNode.simdPosition = [0, snapY, 0.005]
         bossNode.simdScale = [1, 1, 0.45]
-        kit.root.addChildNode(bossNode)
+        snap.addChildNode(bossNode)
     }
 
     // MARK: - Flap
@@ -136,35 +154,29 @@ final class Tabby: BagDesign {
                                      width: 0.0036, height: 0.0028, count: 150)
         }, [kit.thread])
 
-        // The plaque: a plain polished pill-shaped plate with a small
-        // turn-piece, on the flap's lower edge, pressing a slight dip into the padding.
-        plaqueFrames = poses.map { TabbyShape.flapFrame($0, u: 0, v: TabbyShape.plaqueV) }
-        let outline = NSBezierPath(roundedRect: NSRect(x: -0.056, y: -0.022, width: 0.112, height: 0.044),
-                                   xRadius: 0.022, yRadius: 0.022)
-        outline.flatness = 0.0005
-        let plate = SCNShape(path: outline, extrusionDepth: 0.007)
-        plate.chamferRadius = 0.003
-        plate.materials = [kit.metal]
-        let plateNode = SCNNode(geometry: plate)
-        plateNode.simdPosition = [0, 0, 0.001]
-        plaque.addChildNode(plateNode)
-        let boss = SCNCylinder(radius: 0.0125, height: 0.004)
-        boss.radialSegmentCount = 40
-        boss.materials = [kit.metal]
-        let bossNode = SCNNode(geometry: boss)
-        bossNode.simdPosition = [0, 0, 0.0055]
-        bossNode.simdEulerAngles = [.pi / 2, 0, 0]
-        plaque.addChildNode(bossNode)
-        turnPiece.simdPosition = [0, 0, 0.0085]
-        plaque.addChildNode(turnPiece)
-        let bar = SCNCapsule(capRadius: 0.0062, height: 0.046)
-        bar.radialSegmentCount = 24
-        bar.capSegmentCount = 12
-        bar.materials = [kit.metal]
-        let barNode = SCNNode(geometry: bar)
-        barNode.simdEulerAngles = [0, 0, .pi / 2]
-        barNode.simdScale = [1, 1, 0.75]
-        turnPiece.addChildNode(barNode)
+        // The padded C stays on the flap as its magnetic snap releases.
+        plaqueFrames = poses.map(TabbyShape.claspFrame)
+        let tongue = Atelier.tongue(width: 0.151, above: 0.115, below: 0.181, thickness: 0.043, flare: 0.068)
+        Atelier.add(tongue, kit.leather, to: plaque, at: [0, 0, -0.02])
+        let arc = (0...60).map { i -> SIMD3<Float> in
+            let a = (0.16 + 1.68 * Float(i) / 60) * .pi
+            return [0.074 * spow(cos(a), 0.88), 0.048 * spow(sin(a), 0.88), 0]
+        }
+        for (radius, depth, material) in [(Float(0.022), Float(0.005), kit.metal), (0.019, 0.018, kit.trim)] {
+            let radii = arc.indices.map { i -> Float in
+                let tip = 1 - smoothstep(0, 6, Float(min(i, 60 - i)))
+                return radius * (1 + 0.24 * tip
+                                 + 0.43 * exp(-pow(Float(i - 30) / 9, 2)))
+            }
+            let band = Atelier.add(BonnieShape.tube(arc, radii: radii, sides: 18).geometry(),
+                                   material, to: plaque, at: [0,0,depth])
+            band.simdScale.z = 0.53
+            for tip in [arc[0], arc[60]] {
+                let cap = SCNSphere(radius: CGFloat(radii[0]))
+                cap.segmentCount = 16
+                Atelier.add(cap, material, to: band, at: tip)
+            }
+        }
         flap.addChildNode(plaque)
     }
 
@@ -172,6 +184,7 @@ final class Tabby: BagDesign {
 
     private func buildStrap(_ kit: BagKit) {
         let s = TabbyShape.self
+        kit.root.addChildNode(strap)
         // Leather tabs on the gussets, each holding a ring.
         for side: Float in [-1, 1] {
             let tab = SCNBox(width: 0.012, height: 0.06, length: 0.048, chamferRadius: 0.005)
@@ -194,41 +207,50 @@ final class Tabby: BagDesign {
 
             // Dog-leash clip: a loop hooked through the ring, a swivel and a
             // flat body the strap end is folded round.
-            let e = s.ringUp(side)
             let top = s.ringTop(side)
-            let hook = Mesh.tube(s.hookPath(side), radius: 0.0036, sides: 10)
+            let hook = Mesh.tube(s.hookPath(side), radius: 0.005, sides: 10)
             hook.materials = [kit.metal]
-            kit.root.addChildNode(SCNNode(geometry: hook))
+            strap.addChildNode(SCNNode(geometry: hook))
             let frame = s.clipFrame(side)
-            let barrel = SCNCylinder(radius: 0.0065, height: 0.014)
-            barrel.radialSegmentCount = 20
-            barrel.materials = [kit.metal]
-            let barrelNode = SCNNode(geometry: barrel)
-            barrelNode.simdTransform = frame
-            barrelNode.simdPosition = top + e * 0.022
-            kit.root.addChildNode(barrelNode)
-            let body = SCNBox(width: 0.046, height: 0.05, length: 0.016, chamferRadius: 0.006)
-            body.chamferSegmentCount = 8
-            body.materials = [kit.metal]
-            let bodyNode = SCNNode(geometry: body)
-            bodyNode.simdTransform = frame
-            bodyNode.simdPosition = top + e * 0.054
-            kit.root.addChildNode(bodyNode)
-            let gate = SCNBox(width: 0.024, height: 0.03, length: 0.003, chamferRadius: 0.0012)
-            gate.materials = [kit.metal]
-            let gateNode = SCNNode(geometry: gate)
-            gateNode.simdPosition = [0, -0.003, 0.0075]
-            bodyNode.addChildNode(gateNode)
+            let swivel = SCNNode()
+            swivel.simdTransform = frame
+            swivel.simdPosition = top
+            strap.addChildNode(swivel)
+            let barrel = SCNCylinder(radius: 0.007, height: 0.04)
+            barrel.radialSegmentCount = 16
+            Atelier.add(barrel, kit.metal, to: swivel, at: [0,0.039,0])
+            let slot = Atelier.oval([0,0.073,0], 0.021, 0.016, wire: 0.004, exponent: 0.61)
+            Atelier.add(slot.geometry(), kit.metal, to: swivel)
+            let folded = SCNBox(width: 0.032, height: 0.04, length: 0.031, chamferRadius: 0.013)
+            Atelier.add(folded, kit.trim, to: swivel, at: [0,0.101,0])
+            let cap = SCNBox(width: 0.036, height: 0.012, length: 0.033, chamferRadius: 0.005)
+            Atelier.add(cap, kit.metal, to: swivel, at: [0,0.097,0])
         }
 
-        let strap = s.strapMesh()
-        let node = SCNNode(geometry: strap.geometry())
+        // Coach's matching leather hangtag is tied into the right side ring.
+        let tag = SCNNode()
+        tag.simdPosition = s.ringTop(1)
+        tag.simdEulerAngles = [-0.09, 0.29, 0.29]
+        kit.root.addChildNode(tag)
+        let tagBlank = SCNBox(width: 0.124, height: 0.249, length: 0.012, chamferRadius: 0.006)
+        Atelier.add(tagBlank, kit.trim, to: tag, at: [0.029,-0.205,0])
+        let eye = Atelier.oval([0,-0.104,0.007], 0.01, 0.01, wire: 0.003)
+        Atelier.add(eye.geometry(), kit.metal, to: tag)
+        let loop = Atelier.oval([0,-0.05,0], 0.014, 0.06, wire: 0.003)
+        Atelier.add(loop.geometry(), kit.metal, to: tag).simdEulerAngles.y = 0.94
+        let border: [SIMD3<Float>] = [[-0.024,-0.091,0.006], [0.082,-0.091,0.006],
+            [0.082,-0.319,0.006], [-0.024,-0.319,0.006], [-0.024,-0.091,0.006]]
+        let seam = Mesh.stitches(along: border, normals: Array(repeating: [0,0,1], count: border.count),
+                                 length: 0.008, width: 0.002, height: 0.001)
+        Atelier.add(seam, kit.thread, to: tag)
+
+        let node = SCNNode(geometry: s.strapMesh().geometry())
         node.geometry?.materials = [kit.trim]
-        kit.root.addChildNode(node)
+        strap.addChildNode(node)
         for (path, normals) in s.strapStitches() {
             let st = Mesh.stitches(along: path, normals: normals, spacing: 0.012, length: 0.0095)
             st.materials = [kit.thread]
-            kit.root.addChildNode(SCNNode(geometry: st))
+            strap.addChildNode(SCNNode(geometry: st))
         }
     }
 }
@@ -244,7 +266,7 @@ enum TabbyShape {
     static let rimY: Float = 0.45
     static let baseWidth: Float = 0.86
     static let baseDepth: Float = 0.17
-    static let bottomRound: Float = 0.085
+    static let bottomRound: Float = 0.103
     static let topRound: Float = 0.022
     /// Seen from the front the top corners are rounder.
     static let topRoundX: Float = 0.06
@@ -257,13 +279,14 @@ enum TabbyShape {
     static let baseSeamY: Float = bottomRound * (1 - cos(.pi / 4))
 
     // Flap.
-    static let flapEndY: Float = 0.165
+    static let flapEndY: Float = 0.253
+    static let snapY: Float = 0.182
     static let clearance: Float = 0.004
     static let seamLift: Float = 0.018
-    static let flapHalfWidth: Float = 0.442
-    static let flapThick: Float = 0.028
-    static let flapDome: Float = 0.013
-    static let edgeRound: Float = 0.042
+    static let flapHalfWidth: Float = 0.419
+    static let flapThick: Float = 0.034
+    static let flapDome: Float = 0.024
+    static let edgeRound: Float = 0.056
 
     // Strap.
     static let strapApex: Float = 1.1
@@ -474,8 +497,7 @@ enum TabbyShape {
     }
 
     static let flapLength: Float = turtle(.closed).length
-    static let plaqueV: Float = flapLength - 0.058
-    static let cornerFront: Float = 0.09
+    static let cornerFront: Float = 0.06
     static let cornerBack: Float = 0.02
 
     /// Distance inside the flap's outline, after pulling (u, v) onto it if outside.
@@ -508,7 +530,7 @@ enum TabbyShape {
         let belly = 0.01 * sin(dv * .pi) * max(0, 1 - pow(u / a, 4))
         let dome = flapThick + flapDome * max(0, 1 - pow(u / a, 2)) + belly
         // The plaque presses a soft dip into the padding.
-        let pv = (v - plaqueV) / 0.035, pu = u / 0.06
+        let pv = (v - flapLength) / 0.065, pu = u / 0.085
         let dip = 1 - 0.22 * exp(-(pu * pu + pv * pv))
         // Soft nappa never fills out perfectly: a few shallow, uneven hollows.
         var give: Float = 1
@@ -551,7 +573,11 @@ enum TabbyShape {
 
     /// Point on the flap: layer 1 outer face, -1 lining, 0 the seam.
     static func flapPoint(_ pose: FlapPose, u: Float, v: Float, d: Float, layer: Float) -> SIMD3<Float> {
-        let (p, n) = turtle(pose).eval(v)
+        // The padded ends sweep up toward the clips, leaving a low centre
+        // that rolls into the leather tongue without a squared-off corner.
+        let sweep = 0.075 * pow(abs(u) / flapHalfWidth, 1.52)
+        let shortened = sweep * smoothstep(dropStart - 0.046, flapLength, v)
+        let (p, n) = turtle(pose).eval(v - shortened)
         let soften: Float = pose == .closed ? 1 : pose == .mid ? 0.7 : 0.35
         var off = seamLift + followPanel(u, v) - drape(u) * lidWeight(v) * soften
         if layer > 0 { off += flapPuff(u, v, d) }
@@ -669,14 +695,14 @@ enum TabbyShape {
         return (path, normals)
     }
 
-    /// Frame on the outer face (x across, y up the flap toward the hinge, z out).
-    static func flapFrame(_ pose: FlapPose, u: Float, v: Float) -> simd_float4x4 {
-        let dm = flapDomain(u, v)
-        let p = flapPoint(pose, u: u, v: v, d: dm.d, layer: 1)
-        let n = flapNormal(pose, u: u, v: v, layer: 1)
-        let x = simd_normalize(SIMD3<Float>(1, 0, 0) - n * n.x)
-        let y = simd_cross(n, x)
-        return simd_float4x4(columns: (SIMD4(x, 0), SIMD4(y, 0), SIMD4(n, 0), SIMD4(p, 1)))
+    /// The tongue extends along the tangent at the lip. Sampling the rounded
+    /// outer face here would tip the clasp down as the cushioning rolls under.
+    static func claspFrame(_ pose: FlapPose) -> simd_float4x4 {
+        let lip = turtle(pose).eval(flapLength)
+        let normal = SIMD3<Float>(0, lip.n.x, lip.n.y)
+        let up = SIMD3<Float>(0, lip.n.y, -lip.n.x)
+        let p = SIMD3<Float>(0, lip.p.x, lip.p.y) + normal * 0.047 - up * (flapEndY - snapY)
+        return simd_float4x4(columns: ([1,0,0,0], SIMD4(up, 0), SIMD4(normal, 0), SIMD4(p, 1)))
     }
 
     /// Through the mid pose at the halfway point, on a smooth curve.
@@ -707,15 +733,15 @@ enum TabbyShape {
     // MARK: Strap & rings
 
     static func tabCentre(_ side: Float) -> SIMD3<Float> {
-        let y = rimY - 0.05
+        let y = rimY - 0.012
         let p = relief([side * width(y) / 2, y, 0], .closed)
-        return p + SIMD3(side * 0.006, 0, 0)
+        return p + SIMD3(side * 0.023, 0, 0)
     }
 
     /// Rings stand up out of the tabs, leaning out a little.
-    static func ringUp(_ side: Float) -> SIMD3<Float> { simd_normalize([side * 0.3, 1, 0]) }
+    static func ringUp(_ side: Float) -> SIMD3<Float> { simd_normalize([side * 0.13, 1, 0]) }
     static func ringBase(_ side: Float) -> SIMD3<Float> { tabCentre(side) + SIMD3(side * 0.002, 0.022, 0) }
-    static let ringRadius: Float = 0.018
+    static let ringRadius: Float = 0.024
     static func ringTop(_ side: Float) -> SIMD3<Float> { ringBase(side) + ringUp(side) * ringRadius * 1.25 }
 
     static func ringPath(_ side: Float) -> [SIMD3<Float>] {
@@ -736,7 +762,7 @@ enum TabbyShape {
         let c = ringTop(side) + e * 0.006
         return (0...40).map { i in
             let t = Float(i) / 40 * 2 * .pi
-            return c + e * (0.011 * sin(t)) + m * (0.006 * cos(t))
+            return c + e * (0.022 * sin(t)) + m * (0.016 * cos(t))
         }
     }
 
@@ -748,17 +774,17 @@ enum TabbyShape {
         return simd_float4x4(columns: (SIMD4(x, 0), SIMD4(y, 0), SIMD4(z, 0), SIMD4(0, 0, 0, 1)))
     }
 
-    static let strapHalfWidth: Float = 0.033
-    static let strapHalfThick: Float = 0.015
+    static let strapHalfWidth: Float = 0.0215
+    static let strapHalfThick: Float = 0.021
 
     /// Centre line of the strap, left clip to right clip over the top.
     static func strapPath() -> [SIMD3<Float>] {
         func half(_ side: Float) -> [SIMD3<Float>] {
             let e = ringUp(side)
-            let p0 = ringTop(side) + e * 0.066
+            let p0 = ringTop(side) + e * 0.1
             let p3 = SIMD3<Float>(0, strapApex - strapHalfWidth, 0)
-            let p1 = p0 + e * 0.3
-            let p2 = p3 + SIMD3(side * 0.27, 0, 0)
+            let p1 = p0 + e * 0.234
+            let p2 = p3 + SIMD3(side * 0.171, 0, 0)
             return (0...48).map { i in
                 let t = Float(i) / 48, s = 1 - t
                 return s * s * s * p0 + 3 * s * s * t * p1 + 3 * s * t * t * p2 + t * t * t * p3
@@ -822,7 +848,7 @@ enum TabbyShape {
 
     static func strapStitches() -> [([SIMD3<Float>], [SIMD3<Float>])] {
         let path = strapPath(), frames = strapFrames(path)
-        let off: Float = 0.021
+        let off: Float = 0.012
         let e: Float = 2.6
         let h = strapHalfThick * pow(1 - pow(off / strapHalfWidth, e), 1 / e)
         var out: [([SIMD3<Float>], [SIMD3<Float>])] = []
